@@ -1,0 +1,13 @@
+plugins { id 'com.android.application' }
+android {
+ namespace 'dk.hduus.homeaudio'
+ compileSdk 35
+ defaultConfig {
+  applicationId 'dk.hduus.homeaudio'
+  minSdk 26
+  targetSdk 34
+  versionCode 1
+  versionName '1.0-beta1'
+ }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+}

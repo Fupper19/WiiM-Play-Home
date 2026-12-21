@@ -1,0 +1,9 @@
+# Home Audio Player for Android (1.0 beta 1)
+
+Unofficial controller for wiim devices. Independent Android implementation inspired by Home Audio Player 0.13.1 (Linux). No AirMusic or AirPlay.
+
+The first beta includes radio (51 saved streams from the desktop catalog), local phone audio via the Android file picker, phone or WiiM radio output, discovery over SSDP and manual local IP, playback control and volume. Local phone files play on the phone only. Group creation, background playback, equalizer, and complete translations are not included yet. Actual WiiM/network playback requires device testing; stream URLs are inherited and may change. The Android UI is Danish. Use on a trusted local network: WiiM devices can present self-signed HTTPS certificates, and the per-device HTTP API connection accepts these certificates only for private IPv4 addresses. Internet radio retains standard HTTPS validation.
+
+Build: JDK 17, Android SDK 35, Gradle 8.9, run gradle :app:assembleDebug in android/. GitHub Actions uploads the debug-signed APK for testing. Debug keys may change across builds; uninstalling the previous debug APK may be needed. No production signing key is stored in this repository.
+
+Original WiiM Play: Scott Shumate (ShumaTech), copyright © 2024 ShumaTech, https://github.com/shumatech/wiimplay. Further development: HDUUS in collaboration with ChatGPT. GPL-3.0-or-later: https://www.gnu.org/licenses/gpl-3.0.html. This is not an official WiiM/Linkplay product.

@@ -1,0 +1,51 @@
+DR P1|https://live-icy.dr.dk/A/A03H.mp3
+DR P2|https://live-icy.dr.dk/A/A04H.mp3
+DR P3|https://live-icy.dr.dk/A/A05H.mp3
+DR P4 Syd|https://live-icy.dr.dk/A/A12H.mp3
+DR P4 København|https://live-icy.dr.dk/A/A08H.mp3
+DR P5|https://live-icy.dr.dk/A/A25H.mp3
+DR P6 Beat|https://live-icy.dr.dk/A/A29H.mp3
+DR P8 Jazz|https://live-icy.dr.dk/A/A22H.mp3
+RADIO IIII|https://netradio.radio4.dk/radio4
+Radio Als|https://stream.maxpop.dk/radioals
+NOVA|https://live-bauerdk.sharp-stream.com/nova128.mp3
+Radio 100|https://live-bauerdk.sharp-stream.com/radio100_dk_mp3
+Radio Soft|https://live-bauerdk.sharp-stream.com/radiosoft_dk_mp3
+Pop FM|https://live-bauerdk.sharp-stream.com/popfm_dk_mp3
+myROCK|https://live-bauerdk.sharp-stream.com/myrock.mp3
+Classic Rock|https://netradio.classicfm.dk/classicrock
+Classic FM|https://netradio.classicfm.dk/cla12a
+Skala FM|https://netradio.skala.fm/ska8d
+Julekanalen|https://netradio.julekanalen.dk/julekanalen
+SR P1|https://live1.sr.se/p1-mp3-96
+SR P2|https://live1.sr.se/p2-mp3-96
+SR P3|https://live1.sr.se/p3-mp3-96
+SR P4 Göteborg|https://live1.sr.se/p4gbg-mp3-96
+SR P4 Plus|https://live1.sr.se/p4plus-mp3-96
+SR P3 Din gata|https://live1.sr.se/dingata-mp3-96
+NRK Nyheter|https://lyd.nrk.no/icecast/mp3/high/s0w7hwn47m/nyheter
+NRK P1 Sogn og Fjordane|https://lyd.nrk.no/icecast/mp3/high/s0w7hwn47m/p1_dk7
+Deutschlandfunk|https://st01.sslstream.dlf.de/dlf/01/128/mp3/stream.mp3?aggregator=web
+1LIVE|https://wdr-1live-live.icecastssl.wdr.de/wdr/1live/live/mp3/128/stream.mp3
+WDR 3|https://wdr-wdr3-live.icecastssl.wdr.de/wdr/wdr3/live/mp3/128/stream.mp3
+WDR 4|https://wdr-wdr4-live.icecastssl.wdr.de/wdr/wdr4/live/mp3/128/stream.mp3
+WDR 5|https://wdr-wdr5-live.icecastssl.wdr.de/wdr/wdr5/live/mp3/128/stream.mp3
+COSMO|https://wdr-cosmo-live.icecastssl.wdr.de/wdr/cosmo/live/mp3/128/stream.mp3
+Radio Caroline|https://stream.radiocaroline.net/rc128/;
+France Inter|https://icecast.radiofrance.fr/franceinter-midfi.mp3?id=openapi
+franceinfo|https://icecast.radiofrance.fr/franceinfo-midfi.mp3?id=openapi
+France Musique|https://icecast.radiofrance.fr/francemusique-midfi.mp3?id=openapi
+France Culture|https://icecast.radiofrance.fr/franceculture-lofi.mp3?id=openapi
+FIP|https://icecast.radiofrance.fr/fip-midfi.mp3?id=openapi
+Mouv'|https://icecast.radiofrance.fr/mouv-midfi.mp3?id=openapi
+NPO Radio 1|https://icecast.omroep.nl/radio1-sb-mp3
+NPO Radio 2|https://icecast.omroep.nl/radio2-bb-mp3
+Radio Swiss Pop|https://stream.srg-ssr.ch/srgssr/rsp/mp3/128
+Radio Swiss Jazz|https://stream.srg-ssr.ch/srgssr/rsj/mp3/128
+Radio Swiss Classic|https://stream.srg-ssr.ch/srgssr/rsc_de/mp3/128
+SomaFM Groove Salad|https://ice.somafm.com/groovesalad
+SomaFM Drone Zone|https://ice.somafm.com/dronezone
+SomaFM Secret Agent|https://ice.somafm.com/secretagent
+SomaFM Groove Salad Classic|https://ice.somafm.com/gsclassic
+SomaFM Space Station|https://ice.somafm.com/spacestation
+SomaFM Lush|https://ice.somafm.com/lush

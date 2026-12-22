@@ -15,3 +15,10 @@ Use the output selector to choose a discovered WiiM or add a private IPv4 addres
 Select the leader, then Multiroom and the speaker to add. Select a member to leave or the leader to dissolve a group. Firmware support varies.
 Phone media volume changes are sent to the selected player while the controller runs. Remote volume is read separately every three seconds.
 Station artwork belongs to the broadcasters. Sources include picons/picons (default SVGs), Sveriges Radio, myTuner, SomaFM and station websites. Classic FM uses its current Classic Pop identity.
+
+## 1.3 Beta 3
+
+AirPlay discovery browses Bonjour _airplay._tcp and _raop._tcp alongside SSDP.
+On the same Wi-Fi, tap the output selector and choose Find WiiM / AirPlay.
+A question mark indicates a receiver whose WiiM control API has not yet been confirmed.
+Tapping it attempts verification again. Discovery never starts an AirPlay stream.

@@ -1,6 +1,9 @@
 package dk.hduus.homeaudio;
 public class RoomTest {
  public static void main(String[] args) {
+  assert Room.airName("AABBcc112233@Stue").equals("Stue");
+  assert Room.airName("WiiM Mini").equals("WiiM Mini");
+  assert Room.airName("Stue@Home").equals("Stue@Home");
   for(String a:new String[]{"192.168.1.1","172.16.0.2","172.31.0.1","10.0.0.3","169.254.1.1"}) assert Room.privateIp(a):a;
   for(String a:new String[]{"","127.0.0.1","172.32.0.1","192.168.2.256","10.0.0.01","10.1.2.3/","example.com","8.8.8.8"}) assert !Room.privateIp(a):a;
   assert Room.join("10.0.0.1","ABC-12").equals("multiroom:JoinGroup:IP=10.0.0.1:uuid=ABC-12");

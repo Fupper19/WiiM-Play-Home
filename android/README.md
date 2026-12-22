@@ -1,8 +1,27 @@
-# Home Audio Player for Android (1.0 beta 1)
+# Home Audio Player for Android 1.3
 
-Unofficial controller for wiim devices. Independent Android implementation inspired by Home Audio Player 0.13.1 (Linux). No AirMusic or AirPlay.
+[All platforms](../README.md) · [Linux Mint edition](../linux/README.md)
 
-The first beta includes radio (51 saved streams from the desktop catalog), local phone audio via the Android file picker, phone or WiiM radio output, discovery over SSDP and manual local IP, playback control and volume. Local phone files play on the phone only. Group creation, background playback, equalizer, and complete translations are not included yet. Actual WiiM/network playback requires device testing; stream URLs are inherited and may change. The Android UI is Danish. Use on a trusted local network: WiiM devices can present self-signed HTTPS certificates, and the per-device HTTP API connection accepts these certificates only for private IPv4 addresses. Internet radio retains standard HTTPS validation.
+**[Download the Android APK](https://github.com/Fupper19/WiiM-Play-Home/releases/download/android-1.3-beta9/Home-Audio-Player-Android-1.3-beta9.apk)** · [Release notes and SHA-256](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/android-1.3-beta9)
+
+Play radio and local music on your phone, tablet or compatible WiiM speakers. Connect to the same Wi-Fi network as your speaker and choose **Output → Discover WiiM / AirPlay**. You can also enter its local IPv4 address.
+
+- 51 built-in stations, Radio Browser search, custom streams and favorites
+- Music library, playlists, album art and fullscreen playback
+- WiiM Mini discovery, multiroom volume, equalizer and sleep timer
+- Danish, English and German interfaces with light, dark and automatic themes
+
+Requires Android 8.0 or later. This release uses the exact tested Beta 9 APK, including its original filename, app label and debug signature. If you already have Beta 9, no reinstall is needed.
+
+## Installation
+
+1. Open the APK on an Android phone or tablet. Allow installation from the download app if Android asks.
+2. Open Home Audio Player and choose phone playback or a WiiM device.
+3. For local audio, use the file picker or grant library access. Microphone permission is optional for the audio spectrum.
+
+Use a trusted local network. The WiiM controller accepts self-signed certificates on private IPv4 addresses. AirPlay discovery helps identify receivers. The app does not transmit AirPlay audio.
+
+## Build and release history
 
 Build: JDK 17, Android SDK 35, Gradle 8.9, run gradle :app:assembleDebug in android/. GitHub Actions uploads the debug-signed APK for testing. Debug keys may change across builds; uninstalling the previous debug APK may be needed. No production signing key is stored in this repository.
 

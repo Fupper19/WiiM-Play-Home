@@ -63,3 +63,22 @@ A name collision adds a number. An existing stream URL reuses the existing stati
 Now Playing shows ICY or device metadata where available. Radio Browser bitrate is a directory
 value, labeled separately when the decoder or WiiM supplies no bitrate. Stream formats, availability
 and metadata depend on the station, playback device and network. Beta 6 installs separately.
+
+## 1.3 Beta 7
+
+Choose a WiiM and use the gear under Now Playing or beside any room in Rooms.
+The input label follows getPlayerStatus mode, independently of AirPlay discovery.
+The last selected player is checked on startup and retried on connectivity failures
+while the controller is visible. A new IP requires a matching device UUID.
+Phone selection cancels reconnection. File streams may need restarting after an IP change.
+
+Rooms uses the leader's current member list and SlaveVolume command, with direct
+player control as fallback. Group volume sets the same percentage on reachable
+members. Rename sends setDeviceName and checks getStatusEx. A firmware that
+rejects this command may require WiiM Home for renaming.
+
+Tone controls require the stereo Eq10HP plugin for the current input. Bass changes
+31/63/125 Hz and treble changes 4/8/16 kHz by up to 6 dB per adjustment,
+clamped to ±12 dB per band. Saving a tone change activates graphic EQ.
+Channel balance is detected independently. Writes are checked by reading back.
+Device compatibility and actual audio output still require hardware testing.

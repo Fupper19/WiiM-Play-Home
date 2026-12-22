@@ -1,6 +1,23 @@
 package dk.hduus.homeaudio;
 public class RoomTest {
  public static void main(String[] args) {
+  assert Speaker.source("1").equals("AirPlay");
+  assert Speaker.source("41").equals("Bluetooth");
+  assert Speaker.source("10").equals("Wi-Fi");
+  assert Speaker.source("99").equals("Multiroom");
+  assert Speaker.source("987").isEmpty();
+  assert Speaker.validName("Køkken Øst");
+  assert !Speaker.validName("  ");
+  assert !Speaker.validName("bad:name");
+  assert !Speaker.validName("Ø".repeat(17));
+  assert Speaker.volume("10.0.0.1","10.0.0.2",30).equals("multiroom:SlaveVolume:10.0.0.2:30");
+  assert Speaker.volume("10.0.0.1","10.0.0.1",10).equals("setPlayerCmd:vol:10");
+  assert Speaker.balance("-0.55")==-55;
+  assert Speaker.balance("1")==100;
+  assert Speaker.gain(9,6)==12;
+  assert Speaker.gain(-11,-6)==-12;
+  assert Speaker.gain(1.5,-2)==-0.5;
+  try{Speaker.balance("NaN");throw new AssertionError();}catch(IllegalArgumentException expected){}
   assert RadioData.valid("https://example.org/live?stream=1",true);
   assert RadioData.valid("http://192.168.1.3:8000/radio",false);
   assert !RadioData.valid("http://192.168.1.3:8000/radio",true);

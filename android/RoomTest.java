@@ -1,6 +1,16 @@
 package dk.hduus.homeaudio;
 public class RoomTest {
  public static void main(String[] args) {
+  assert RadioData.valid("https://example.org/live?stream=1",true);
+  assert RadioData.valid("http://192.168.1.3:8000/radio",false);
+  assert !RadioData.valid("http://192.168.1.3:8000/radio",true);
+  assert !RadioData.valid("file:///data/music",false);
+  assert !RadioData.valid("https://name:pass@example.org",true);
+  assert !RadioData.valid("not a url",false);
+  assert RadioData.quality("audio/mpeg",128000,44100,2).equals("MP3 · 128 kbps · 44.1 kHz · Stereo");
+  assert RadioData.quality("audio/mp4a-latm",192,48000,1).equals("AAC · 192 kbps · 48 kHz · Mono");
+  assert RadioData.quality("",-1,0,0).isEmpty();
+  assert RadioData.unique("dr p1",java.util.Collections.singletonList(new String[]{"DR P1","url"})).equals("dr p1 (2)");
   assert PlayerTools.decode("42C3B8726B").equals("Børk");
   assert PlayerTools.song("A","B").equals("A — B");
   assert PlayerTools.version("android-1.3-beta10")>PlayerTools.version("android-1.3-beta5");

@@ -28,7 +28,7 @@ jobs:
       - name: Test addresses and group commands
         working-directory: android
         run: |
-          javac -d /tmp/tests app/src/main/java/dk/hduus/homeaudio/Room.java app/src/main/java/dk/hduus/homeaudio/PlayerTools.java app/src/main/java/dk/hduus/homeaudio/TrackServer.java RoomTest.java StreamTest.java
+          javac -d /tmp/tests app/src/main/java/dk/hduus/homeaudio/Room.java app/src/main/java/dk/hduus/homeaudio/RadioData.java app/src/main/java/dk/hduus/homeaudio/PlayerTools.java app/src/main/java/dk/hduus/homeaudio/TrackServer.java RoomTest.java StreamTest.java
           java -ea -cp /tmp/tests dk.hduus.homeaudio.RoomTest
           java -ea -cp /tmp/tests dk.hduus.homeaudio.StreamTest
       - name: Build debug APK
@@ -38,11 +38,11 @@ jobs:
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify android/app/build/outputs/apk/debug/app-debug.apk
       - name: Name APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk Home-Audio-Player-Android-1.3-beta5.apk
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk Home-Audio-Player-Android-1.3-beta6.apk
       - uses: actions/upload-artifact@v4
         with:
           name: Home-Audio-Player-Android
-          path: Home-Audio-Player-Android-1.3-beta5.apk
+          path: Home-Audio-Player-Android-1.3-beta6.apk
           if-no-files-found: error
   publish:
     needs: build
@@ -62,4 +62,4 @@ jobs:
         run: |
           for f in *.apk; do "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$f"; done
           sha256sum *.apk > SHA256SUMS
-          gh release create android-1.3-beta5 --target "$GITHUB_SHA" --prerelease --title "Home Audio Player · Android 1.3 Beta 5" --notes "Reconnect, radio metadata, music library, editable queue and seeking, room volumes, sleep timer, favorites and GitHub update checks. Separate debug-signed install. Physical device test pending." *.apk SHA256SUMS
+          gh release create android-1.3-beta6 --target "$GITHUB_SHA" --prerelease --title "Home Audio Player · Android 1.3 Beta 6" --notes "Radio Browser, custom stations, favorites, ICY metadata and audio quality. Separate debug-signed install. Physical device test pending." *.apk SHA256SUMS

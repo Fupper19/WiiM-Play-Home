@@ -39,6 +39,7 @@ public class MainActivity extends Activity {
  void report(String s){if(!disposed){status.setText(s);}}
  void ui(Runnable r){runOnUiThread(()->{if(!disposed)r.run();});}
  void active(boolean yes){playing=yes;if(wave!=null)wave.invalidate();if(mini!=null)mini.setText((yes?"▶  ":"Ⅱ  ")+title.getText());}
+ final RadioDirectory directory=new RadioDirectory(this);
  int logoFor(String name){switch(name){case "DR P1":return R.drawable.drp1;
 case "DR P2":return R.drawable.drp2;
 case "DR P3":return R.drawable.drp3;
@@ -94,7 +95,7 @@ default:return 0;}}
  void refreshArt(){if(cover!=null){cover.setText(current.isEmpty()?"♫":current);cover.setVisibility(View.VISIBLE);}if(artImage!=null){artImage.setImageDrawable(null);artImage.setVisibility(View.GONE);artImage.setBackground(null);artImage.setPadding(0,0,0,0);
  int id=logoFor(current);
  if(id!=0){artImage.setBackground(shape(0xffffffff,24));artImage.setScaleType(ImageView.ScaleType.FIT_CENTER);artImage.setPadding(dp(16),dp(16),dp(16),dp(16));artImage.setImageResource(id);artImage.setVisibility(View.VISIBLE);cover.setVisibility(View.GONE);}}if(mini!=null)mini.setText((playing?"▶  ":"Ⅱ  ")+title.getText());}
- void about(){new AlertDialog.Builder(this).setTitle("Home Audio Player 1.3 Beta 5").setMessage("unofficial controller for wiim devices\n\n"+tr("Udviklet af HDUUS i samarbejde med ChatGPT","Developed by HDUUS with ChatGPT","Entwickelt von HDUUS mit ChatGPT")+"\nGPL v3+").setPositiveButton("OK",null).show();}
+ void about(){new AlertDialog.Builder(this).setTitle("Home Audio Player 1.3 Beta 6").setMessage("unofficial controller for wiim devices\n\n"+tr("Udviklet af HDUUS i samarbejde med ChatGPT","Developed by HDUUS with ChatGPT","Entwickelt von HDUUS mit ChatGPT")+"\nGPL v3+").setPositiveButton("OK",null).show();}
  @Override public void onCreate(Bundle b){super.onCreate(b);
   audio=(AudioManager)getSystemService(AUDIO_SERVICE);setVolumeControlStream(AudioManager.STREAM_MUSIC);
   prefs=getSharedPreferences("audio_settings",MODE_PRIVATE);appearance();country=tr("Alle lande","All countries","Alle Länder");favorites.addAll(prefs.getStringSet("favorites",Collections.emptySet()));repeat=prefs.getBoolean("repeat",false);shuffle=prefs.getBoolean("shuffle",false);recentStation=prefs.getString("recent","");
@@ -113,6 +114,7 @@ default:return 0;}}
   LinearLayout nav=row();weighted(nav,button(tr("⌂\nHjem","⌂\nHome","⌂\nStart"),this::home));weighted(nav,button("◉\nRadio",this::radio));weighted(nav,button(tr("♫\nMusik","♫\nMusic","♫\nMusik"),this::music));weighted(nav,button(tr("⚙\nIndstil.","⚙\nSettings","⚙\nOptionen"),this::settings));root.addView(nav);
   query=new EditText(this);query.setSingleLine();query.setHint(tr("Søg radio","Search radio","Sender suchen"));query.setTextColor(ink);query.setHintTextColor(muted);list=column();
   try(BufferedReader r=new BufferedReader(new InputStreamReader(getAssets().open("radio.txt"),"UTF-8"))){String line;while((line=r.readLine())!=null){String[] a=line.split("\\|",2);if(a.length==2)stations.add(a);}}catch(Exception e){report(e.toString());}
+  directory.load();
   query.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){}public void onTextChanged(CharSequence s,int a,int b,int c){showRadio();}public void afterTextChanged(android.text.Editable e){}});
   if(b!=null){
    ip=b.getString("ip","");devices.addAll(b.getStringArrayList("devices"));current=b.getString("track","");
@@ -264,7 +266,14 @@ default:return 0;}}
    body.addView(line);
   }
  }
- TextView songLine,timeLine;
+ TextView songLine,timeLine,qualityLine;
+ String wiimQuality="";
+ String quality(JSONObject info){
+  String format=info.optString("codec",info.optString("audioCodec",info.optString("format","")));
+  if(format.matches("[0-9]+")||format.length()>18)format="";
+  return RadioData.quality(format,info.optInt("bitRate",info.optInt("bitrate")),info.optInt("sampleRate",info.optInt("samplerate")),info.optInt("channels"));
+ }
+
  SeekBar seek;
  Button timerButton,queueButton;
  long duration,position;
@@ -275,6 +284,7 @@ default:return 0;}}
  String clock(long millis){return String.format(Locale.ROOT,"%d:%02d",millis/60000,millis/1000%60);}
  void timeline(LinearLayout deck){
   songLine=text("",16,mint);songLine.setGravity(Gravity.CENTER);deck.addView(songLine);
+  qualityLine=text("",13,muted);qualityLine.setGravity(Gravity.CENTER);deck.addView(qualityLine);
   seek=new SeekBar(this);seek.setMax(1000);deck.addView(seek);
   timeLine=text("",13,muted);timeLine.setGravity(Gravity.CENTER);deck.addView(timeLine);
   seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
@@ -300,7 +310,7 @@ default:return 0;}}
    for(String[] station:stations)if(favorites.contains(station[0])){
     if(count++%2==0){line=row();body.addView(line);}
     Button fav=button(station[0],()->playRadio(station));
-    android.graphics.drawable.Drawable icon=getDrawable(logoFor(station[0]));
+    android.graphics.drawable.Drawable icon=getDrawable(directory.custom(station[0])?R.drawable.logo:logoFor(station[0]));
     if(icon!=null){icon.setBounds(0,0,dp(34),dp(34));fav.setCompoundDrawables(icon,null,null,null);}
     weighted(line,fav);
    }
@@ -316,6 +326,15 @@ default:return 0;}}
     duration=playback.player.getDuration();position=playback.player.getCurrentPosition();
    }catch(IllegalStateException ignored){}
   }
+  String streamInfo="";
+  if(isStation()){
+   streamInfo=ip.isEmpty()?(playback==null?"":playback.radioQuality()):wiimQuality;
+   String catalog=directory.quality(current);
+   if(!catalog.isEmpty()&&!streamInfo.contains("kbps")&&catalog.contains("kbps"))
+    streamInfo+=(streamInfo.isEmpty()?"":"\n")+"Radio Browser · "+catalog;
+   if(streamInfo.isEmpty()&&playing)streamInfo=tr("Lydkvalitet ikke oplyst","Quality unavailable","Audioqualität unbekannt");
+  }
+  qualityLine.setText(streamInfo);qualityLine.setVisibility(streamInfo.isEmpty()?View.GONE:View.VISIBLE);
   songLine.setText(track);songLine.setVisibility(track.isEmpty()?View.GONE:View.VISIBLE);
   boolean canSeek=duration>0&&(ip.isEmpty()||streaming()||!isStation());
   seek.setVisibility(canSeek?View.VISIBLE:View.GONE);timeLine.setVisibility(seek.getVisibility());
@@ -328,6 +347,7 @@ default:return 0;}}
  }
  boolean isStation(){for(String[] s:stations)if(s[0].equals(current))return true;return false;}
  void remoteInfo(JSONObject j){
+  String info=quality(j);if(!info.isEmpty())wiimQuality=info;
   duration=j.optLong("totlen",0);position=j.optLong("curpos",0);
   String track=PlayerTools.decode(j.optString("Title",j.optString("title")));
   String artist=PlayerTools.decode(j.optString("Artist",j.optString("artist")));
@@ -340,14 +360,18 @@ default:return 0;}}
      try{
       JSONObject m=new JSONObject(request(a,schemes.getOrDefault(a,"https"),"getMetaInfo")).optJSONObject("metaData");
       if(m!=null){
+       String q=quality(m);
        String title=m.optString("title",m.optString("Title"));
        String song=PlayerTools.song(m.optString("artist",m.optString("Artist")),title);
-       ui(()->{if(a.equals(ip)&&current.equals(station)&&!title.equals(station)&&!song.isEmpty()&&playing)extraSong=song;});
+       ui(()->{if(a.equals(ip)&&current.equals(station)&&playing){
+        if(!title.equals(station))extraSong=song;
+        if(!q.isEmpty())wiimQuality=q;
+       }});
       }
      }catch(Exception ignored){}finally{ui(()->metaBusy=false);}
     });
    }
-   if(remoteSong.isEmpty())remoteSong=extraSong;
+   if(!extraSong.isEmpty()&&(remoteSong.isEmpty()||artist.isEmpty()&&extraSong.endsWith(track)))remoteSong=extraSong;
   }else extraSong="";
  }
  void timer(){
@@ -431,8 +455,21 @@ default:return 0;}}
  if(getResources().getConfiguration().screenWidthDp>=640){
   LinearLayout split=row();body.addView(split);split.addView(artwork,ap);deck=column();deck.setPadding(dp(20),0,0,0);split.addView(deck,new LinearLayout.LayoutParams(0,-2,1));
  }else body.addView(artwork,ap);attach(deck,title,new LinearLayout.LayoutParams(-1,-2));timeline(deck);attach(deck,status,new LinearLayout.LayoutParams(-1,-2));attach(deck,wave,new LinearLayout.LayoutParams(-1,dp(48)));LinearLayout controls=row();weighted(controls,button("│◀",()->step(-1)));Button play=button("▶ / Ⅱ",this::toggle);play.setBackground(shape(mint,24));play.setTextColor(bg);weighted(controls,play);weighted(controls,button("■",this::stop));weighted(controls,button("▶│",()->step(1)));deck.addView(controls);attach(deck,volumeLabel,new LinearLayout.LayoutParams(-1,dp(48)));homeTools();if(!recentStation.isEmpty()){for(String[] s:stations)if(s[0].equals(recentStation)){body.addView(button(tr("Senest: ","Recent: ","Zuletzt: ")+s[0],()->playRadio(s)));break;}}}
- void radio(){reset("radio");body.addView(text("Radio",26,ink));LinearLayout filters=row();weighted(filters,button(favoritesOnly?tr("♥ Favoritter","♥ Favorites","♥ Favoriten"):tr("♡ Alle stationer","♡ All stations","♡ Alle Sender"),()->{favoritesOnly=!favoritesOnly;radio();}));weighted(filters,button(country,this::chooseCountry));body.addView(filters);attach(body,query,new LinearLayout.LayoutParams(-1,-2));attach(body,list,new LinearLayout.LayoutParams(-1,-2));showRadio();}
- void showRadio(){list.removeAllViews();String q=query.getText().toString().toLowerCase(Locale.ROOT);for(String[] s:stations)if(s[0].toLowerCase(Locale.ROOT).contains(q)&&(!favoritesOnly||favorites.contains(s[0]))&&(country.equals(tr("Alle lande","All countries","Alle Länder"))||country.equals(stationCountry(s[0])))){LinearLayout line=row();line.setBackground(shape(panel,14));ImageView badge=new ImageView(this);badge.setBackground(shape(0xffffffff,10));badge.setPadding(5,5,5,5);badge.setImageResource(logoFor(s[0]));line.addView(badge,new LinearLayout.LayoutParams(dp(48),dp(48)));line.addView(text(s[0],17,ink),new LinearLayout.LayoutParams(0,-2,1));Button heart=button(favorites.contains(s[0])?"♥":"♡",()->{if(!favorites.add(s[0]))favorites.remove(s[0]);prefs.edit().putStringSet("favorites",new HashSet<>(favorites)).apply();showRadio();});heart.setContentDescription(tr("Favorit: ","Favorite: ","Favorit: ")+s[0]);line.addView(heart,new LinearLayout.LayoutParams(dp(42),dp(44)));line.addView(text("▶",20,mint));line.setPadding(dp(8),dp(6),dp(8),dp(6));line.setOnClickListener(v->{playRadio(s);home();});LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(4),0,dp(4));list.addView(line,lp);}}
+ void radio(){reset("radio");body.addView(text("Radio",26,ink));
+  LinearLayout discover=row();
+  weighted(discover,button("◎  Radio Browser",directory::search));
+  weighted(discover,button(tr("＋ Tilføj station","＋ Add station","＋ Sender hinzufügen"),directory::manual));
+  body.addView(discover);LinearLayout filters=row();weighted(filters,button(favoritesOnly?tr("♥ Favoritter","♥ Favorites","♥ Favoriten"):tr("♡ Alle stationer","♡ All stations","♡ Alle Sender"),()->{favoritesOnly=!favoritesOnly;radio();}));weighted(filters,button(country,this::chooseCountry));body.addView(filters);attach(body,query,new LinearLayout.LayoutParams(-1,-2));attach(body,list,new LinearLayout.LayoutParams(-1,-2));showRadio();}
+ void showRadio(){list.removeAllViews();String q=query.getText().toString().toLowerCase(Locale.ROOT);for(String[] s:stations)if(s[0].toLowerCase(Locale.ROOT).contains(q)&&(!favoritesOnly||favorites.contains(s[0]))&&(country.equals(tr("Alle lande","All countries","Alle Länder"))||country.equals(stationCountry(s[0])))){LinearLayout line=row();line.setBackground(shape(panel,14));ImageView badge=new ImageView(this);badge.setBackground(shape(0xffffffff,10));badge.setPadding(5,5,5,5);badge.setImageResource(directory.custom(s[0])?R.drawable.logo:logoFor(s[0]));line.addView(badge,new LinearLayout.LayoutParams(dp(48),dp(48)));LinearLayout info=column();info.addView(text(s[0],17,ink));
+  String detail=directory.details(s[0]);
+  if(!detail.isEmpty())info.addView(text(detail,12,muted));
+  line.addView(info,new LinearLayout.LayoutParams(0,-2,1));
+  if(directory.custom(s[0])){
+   Button remove=button("×",()->directory.remove(s));
+   remove.setContentDescription(tr("Fjern ","Remove ","Entfernen ")+s[0]);
+   line.addView(remove,new LinearLayout.LayoutParams(dp(40),dp(44)));
+  }
+  Button heart=button(favorites.contains(s[0])?"♥":"♡",()->{if(!favorites.add(s[0]))favorites.remove(s[0]);prefs.edit().putStringSet("favorites",new HashSet<>(favorites)).apply();showRadio();});heart.setContentDescription(tr("Favorit: ","Favorite: ","Favorit: ")+s[0]);line.addView(heart,new LinearLayout.LayoutParams(dp(42),dp(44)));line.addView(text("▶",20,mint));line.setPadding(dp(8),dp(6),dp(8),dp(6));line.setOnClickListener(v->{playRadio(s);home();});LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(4),0,dp(4));list.addView(line,lp);}}
  void music(){reset("music");body.addView(text(tr("Musik på telefon","Music on phone","Musik auf dem Telefon"),26,ink));body.addView(text(tr("Vælg lydudgang ovenfor. Hold telefonen på samme netværk som WiiM.","Select output above. Keep your phone on the same network as WiiM.","Ausgabe oben wählen. Telefon und WiiM im selben Netzwerk lassen."),14,muted));body.addView(button(libraryTitle()+"  ·  "+library.size(),()->readLibrary(true)));body.addView(button(tr("＋  Tilføj musikfiler","＋  Add music files","＋  Musikdateien hinzufügen"),this::pick));LinearLayout opts=row();weighted(opts,button(repeat?tr("Gentag: Til","Repeat: On","Wiederholen: An"):tr("Gentag: Fra","Repeat: Off","Wiederholen: Aus"),()->{repeat=!repeat;if(playback!=null)playback.repeat=repeat;prefs.edit().putBoolean("repeat",repeat).apply();music();}));weighted(opts,button(shuffle?tr("Bland: Til","Shuffle: On","Zufall: An"):tr("Bland: Fra","Shuffle: Off","Zufall: Aus"),()->{shuffle=!shuffle;if(playback!=null)playback.shuffle=shuffle;prefs.edit().putBoolean("shuffle",shuffle).apply();music();}));body.addView(opts);body.addView(button(tr("Gem musikliste","Save playlist","Wiedergabeliste speichern"),this::savePlaylist));body.addView(button(tr("Åbn musikliste","Open playlist","Wiedergabeliste öffnen"),this::loadPlaylist));queueView();attach(body,status,new LinearLayout.LayoutParams(-1,-2));}
  final Map<String,String> names=new ConcurrentHashMap<>(), ids=new ConcurrentHashMap<>();
  final ExecutorService scanner=Executors.newSingleThreadExecutor();
@@ -567,11 +604,11 @@ default:return 0;}}
  option("theme",tr("Tema","Theme","Design"),theme,new String[]{tr("Automatisk","Automatic","Automatisch"),tr("Lyst","Light","Hell"),tr("Mørkt","Dark","Dunkel")});
  body.addView(button(tr("Multirum","Multiroom","Multiroom"),this::rooms));body.addView(button(tr("Vælg lydudgang","Choose output","Audioausgabe wählen"),this::outputs));body.addView(button(tr("Find WiiM","Find WiiM","WiiM suchen"),this::discover));body.addView(button(tr("IP-adresse","IP address","IP-Adresse"),this::manual));body.addView(button(tr("Søg efter opdateringer","Check for updates","Nach Updates suchen"),()->checkUpdates(true)));body.addView(button("Equalizer",this::profiles));body.addView(button(tr("Om Home Audio Player","About Home Audio Player","Über Home Audio Player"),this::about));attach(body,status,new LinearLayout.LayoutParams(-1,-2));body.addView(text(tr("Udviklet af HDUUS i samarbejde med ChatGPT","Developed by HDUUS with ChatGPT","Entwickelt von HDUUS mit ChatGPT"),13,muted));}
  final Runnable poll=new Runnable(){public void run(){if(disposed)return;if(!ip.isEmpty()&&!remotePoll){remotePoll=true;String a=ip;worker.execute(()->{try{JSONObject j=new JSONObject(request(a,schemes.getOrDefault(a,"https"),"getPlayerStatus"));String s=j.optString("status","").toLowerCase(Locale.ROOT);ui(()->{if(ip.equals(a)){remoteInfo(j);try{remoteVolume=Integer.parseInt(j.optString("vol","-1"));}catch(Exception ignored){remoteVolume=-1;}updateVolume();active(s.equals("play")||s.equals("playing"));if(playing)report(tr("Afspiller","Playing","Wiedergabe"));else if(s.equals("pause"))report("Pause");else if(s.equals("stop"))report(tr("Stoppet","Stopped","Gestoppt"));}});}catch(Exception e){ui(()->{if(ip.equals(a)){remoteVolume=-1;updateVolume();active(false);report(tr("WiiM svarer ikke","WiiM not responding","WiiM antwortet nicht"));}});}finally{ui(()->remotePoll=false);}});}handler.postDelayed(this,3000);}};
- void select(String addr){if(playback!=null)playback.sleep(0);rememberOutput(addr);remoteSong="";extraSong="";nextMeta=0;duration=0;release();ip=addr;if(eqButton!=null)eqButton.setText(eqLabel());remoteVolume=-1;lastPhoneVolume=phoneVolume();updateVolume();index=-1;current="";output.setText(addr.isEmpty()?tr("Lydudgang: Denne telefon","Output: This phone","Ausgabe: Dieses Telefon"):tr("Lydudgang: WiiM ","Output: WiiM ","Ausgabe: WiiM ")+addr);title.setText(tr("Vælg musik eller radio","Choose music or radio","Musik oder Radio wählen"));report(tr("Klar","Ready","Bereit"));active(false);refreshArt();}
- void playRadio(String[] s){rememberOutput(ip);remoteSong="";extraSong="";nextMeta=0;duration=0;if(streaming())playback.finish();index=-1;recentStation=s[0];prefs.edit().putString("recent",recentStation).apply();current=s[0];title.setText(current);refreshArt();if(ip.isEmpty())playLocal(Uri.parse(s[1]));else send("setPlayerCmd:play:"+s[1]);}
+ void select(String addr){if(playback!=null)playback.sleep(0);rememberOutput(addr);remoteSong="";extraSong="";wiimQuality="";nextMeta=0;duration=0;release();ip=addr;if(eqButton!=null)eqButton.setText(eqLabel());remoteVolume=-1;lastPhoneVolume=phoneVolume();updateVolume();index=-1;current="";output.setText(addr.isEmpty()?tr("Lydudgang: Denne telefon","Output: This phone","Ausgabe: Dieses Telefon"):tr("Lydudgang: WiiM ","Output: WiiM ","Ausgabe: WiiM ")+addr);title.setText(tr("Vælg musik eller radio","Choose music or radio","Musik oder Radio wählen"));report(tr("Klar","Ready","Bereit"));active(false);refreshArt();}
+ void playRadio(String[] s){rememberOutput(ip);remoteSong="";extraSong="";wiimQuality="";nextMeta=0;duration=0;if(streaming())playback.finish();index=-1;recentStation=s[0];prefs.edit().putString("recent",recentStation).apply();current=s[0];title.setText(current);refreshArt();if(ip.isEmpty())playLocal(Uri.parse(s[1]));else send("setPlayerCmd:play:"+s[1]);}
  void pick(){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("audio/*");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);startActivityForResult(i,42);}
  @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request!=42||result!=RESULT_OK||data==null)return;files.clear();if(data.getClipData()!=null){for(int i=0;i<data.getClipData().getItemCount();i++)rememberFile(data.getClipData().getItemAt(i).getUri());}else if(data.getData()!=null)rememberFile(data.getData());if(!files.isEmpty()){index=0;playFile();home();}}
- void playFile(){rememberOutput(ip);remoteSong="";extraSong="";nextMeta=0;duration=0;Uri u=files.get(index);String name=u.getLastPathSegment();try(android.database.Cursor c=getContentResolver().query(u,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())name=c.getString(0);}catch(Exception ignored){}title.setText(name);current=name;refreshArt();try(android.media.MediaMetadataRetriever mm=new android.media.MediaMetadataRetriever()){mm.setDataSource(this,u);byte[] image=mm.getEmbeddedPicture();if(image!=null){android.graphics.BitmapFactory.Options o=new android.graphics.BitmapFactory.Options();o.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeByteArray(image,0,image.length,o);o.inSampleSize=Math.max(1,Math.max(o.outWidth,o.outHeight)/800);o.inJustDecodeBounds=false;android.graphics.Bitmap bitmap=android.graphics.BitmapFactory.decodeByteArray(image,0,image.length,o);if(bitmap!=null){artImage.setImageBitmap(bitmap);artImage.setVisibility(View.VISIBLE);cover.setVisibility(View.GONE);}}}catch(Exception ignored){}if(ip.isEmpty())playLocal(u);
+ void playFile(){rememberOutput(ip);remoteSong="";extraSong="";wiimQuality="";nextMeta=0;duration=0;Uri u=files.get(index);String name=u.getLastPathSegment();try(android.database.Cursor c=getContentResolver().query(u,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())name=c.getString(0);}catch(Exception ignored){}title.setText(name);current=name;refreshArt();try(android.media.MediaMetadataRetriever mm=new android.media.MediaMetadataRetriever()){mm.setDataSource(this,u);byte[] image=mm.getEmbeddedPicture();if(image!=null){android.graphics.BitmapFactory.Options o=new android.graphics.BitmapFactory.Options();o.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeByteArray(image,0,image.length,o);o.inSampleSize=Math.max(1,Math.max(o.outWidth,o.outHeight)/800);o.inJustDecodeBounds=false;android.graphics.Bitmap bitmap=android.graphics.BitmapFactory.decodeByteArray(image,0,image.length,o);if(bitmap!=null){artImage.setImageBitmap(bitmap);artImage.setVisibility(View.VISIBLE);cover.setVisibility(View.GONE);}}}catch(Exception ignored){}if(ip.isEmpty())playLocal(u);
  else if(playback!=null){
   startService(new Intent(this,PlaybackService.class));
   playback.playOn(ip,schemes.getOrDefault(ip,"https"),files,index,repeat,shuffle);
@@ -658,8 +695,11 @@ default:return 0;}}
  int phoneVolume(){int max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);return max<=0?0:Math.round(100f*audio.getStreamVolume(AudioManager.STREAM_MUSIC)/max);}
  void updateVolume(){if(volumeLabel!=null)volumeLabel.setText(tr("Telefonens lydstyrke: ","Phone volume: ","Telefonlautstärke: ")+phoneVolume()+" %"+(ip.isEmpty()?"":remoteVolume>=0?"  ·  WiiM: "+remoteVolume+" %":"  ·  WiiM"));}
  final Runnable volumeTick=new Runnable(){public void run(){if(disposed)return;int v=phoneVolume();if(lastPhoneVolume>=0&&v!=lastPhoneVolume&&!ip.isEmpty()){send("setPlayerCmd:vol:"+v);}lastPhoneVolume=v;updateVolume();refreshTools();handler.postDelayed(this,450);}};
- String stationCountry(String n){if(n.startsWith("SR "))return tr("Sverige","Sweden","Schweden");if(n.startsWith("NRK"))return tr("Norge","Norway","Norwegen");if(n.startsWith("WDR")||n.equals("1LIVE")||n.equals("COSMO")||n.equals("Deutschlandfunk"))return tr("Tyskland","Germany","Deutschland");if(n.equals("Radio Caroline"))return tr("Storbritannien","United Kingdom","Großbritannien");if(n.startsWith("France")||n.equals("franceinfo")||n.equals("FIP")||n.startsWith("Mouv"))return tr("Frankrig","France","Frankreich");if(n.startsWith("NPO"))return tr("Nederlandene","Netherlands","Niederlande");if(n.startsWith("Radio Swiss"))return tr("Schweiz","Switzerland","Schweiz");if(n.startsWith("SomaFM"))return "USA";return tr("Danmark","Denmark","Dänemark");}
- void chooseCountry(){String[] a={tr("Alle lande","All countries","Alle Länder"),tr("Danmark","Denmark","Dänemark"),tr("Sverige","Sweden","Schweden"),tr("Norge","Norway","Norwegen"),tr("Tyskland","Germany","Deutschland"),tr("Storbritannien","United Kingdom","Großbritannien"),tr("Frankrig","France","Frankreich"),tr("Nederlandene","Netherlands","Niederlande"),tr("Schweiz","Switzerland","Schweiz"),"USA"};new AlertDialog.Builder(this).setTitle(tr("Vælg land","Select country","Land wählen")).setItems(a,(d,w)->{country=a[w];radio();}).show();}
+ String stationCountry(String n){if(directory.custom(n))return directory.region(n);if(n.startsWith("SR "))return tr("Sverige","Sweden","Schweden");if(n.startsWith("NRK"))return tr("Norge","Norway","Norwegen");if(n.startsWith("WDR")||n.equals("1LIVE")||n.equals("COSMO")||n.equals("Deutschlandfunk"))return tr("Tyskland","Germany","Deutschland");if(n.equals("Radio Caroline"))return tr("Storbritannien","United Kingdom","Großbritannien");if(n.startsWith("France")||n.equals("franceinfo")||n.equals("FIP")||n.startsWith("Mouv"))return tr("Frankrig","France","Frankreich");if(n.startsWith("NPO"))return tr("Nederlandene","Netherlands","Niederlande");if(n.startsWith("Radio Swiss"))return tr("Schweiz","Switzerland","Schweiz");if(n.startsWith("SomaFM"))return "USA";return tr("Danmark","Denmark","Dänemark");}
+ void chooseCountry(){String[] a={tr("Alle lande","All countries","Alle Länder"),tr("Danmark","Denmark","Dänemark"),tr("Sverige","Sweden","Schweden"),tr("Norge","Norway","Norwegen"),tr("Tyskland","Germany","Deutschland"),tr("Storbritannien","United Kingdom","Großbritannien"),tr("Frankrig","France","Frankreich"),tr("Nederlandene","Netherlands","Niederlande"),tr("Schweiz","Switzerland","Schweiz"),"USA"};LinkedHashSet<String> countries=new LinkedHashSet<>(Arrays.asList(a));
+ for(String[] station:stations){String c=stationCountry(station[0]);if(!c.isEmpty())countries.add(c);}
+ String[] choices=countries.toArray(new String[0]);
+ new AlertDialog.Builder(this).setTitle(tr("Vælg land","Select country","Land wählen")).setItems(choices,(d,w)->{country=choices[w];radio();}).show();}
  void rememberFile(Uri u){try{getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}files.add(u);}
  boolean advance(){if(files.isEmpty())return false;if(shuffle&&files.size()>1){index=(index+1+new Random().nextInt(files.size()-1))%files.size();return true;}if(index+1<files.size()){index++;return true;}if(repeat){index=0;return true;}return false;}
  void savePlaylist(){if(files.isEmpty()){report(tr("Tilføj musik først.","Add music first.","Zuerst Musik hinzufügen."));return;}EditText input=new EditText(this);input.setHint(tr("Navn på musikliste","Playlist name","Name der Wiedergabeliste"));new AlertDialog.Builder(this).setTitle(tr("Gem musikliste","Save playlist","Wiedergabeliste speichern")).setView(input).setNegativeButton(tr("Annuller","Cancel","Abbrechen"),null).setPositiveButton(tr("Gem","Save","Speichern"),(d,w)->{String n=input.getText().toString().trim();if(n.isEmpty())return;org.json.JSONArray a=new org.json.JSONArray();for(Uri u:files)a.put(u.toString());prefs.edit().putString("playlist:"+n,a.toString()).apply();report(tr("Musikliste gemt","Playlist saved","Wiedergabeliste gespeichert"));}).show();}

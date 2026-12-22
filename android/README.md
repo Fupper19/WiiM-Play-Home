@@ -52,3 +52,14 @@ Beta 5 uses its own Android application ID and debug signature. Beta 4 can stay 
 3. Grant and deny library access. Reorder tracks around the playing item and seek on phone and WiiM.
 4. Test room and group sliders at low volume. Verify sleep while the screen is locked.
 5. Check favorites and the manual update action in Danish, English and German.
+
+## 1.3 Beta 6
+
+Radio → Radio Browser searches the public directory by station, genre and country.
+Search terms go to Radio Browser only when a search is submitted. The app can try alternate
+directory servers. Use + Add station to enter a direct HTTP(S) audio URL from a trusted source.
+Custom stations are stored locally. Tap the heart to show a station on Home, or × to remove it.
+A name collision adds a number. An existing stream URL reuses the existing station.
+Now Playing shows ICY or device metadata where available. Radio Browser bitrate is a directory
+value, labeled separately when the decoder or WiiM supplies no bitrate. Stream formats, availability
+and metadata depend on the station, playback device and network. Beta 6 installs separately.

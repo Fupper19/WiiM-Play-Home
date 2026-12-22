@@ -120,10 +120,32 @@ public class PlaybackService extends Service {
  androidx.media3.exoplayer.ExoPlayer radio;
  String song="";
  boolean hasLocal(){return player!=null||radio!=null;}
+ String radioQuality(){
+  if(radio==null)return "";
+  androidx.media3.common.Format f=radio.getAudioFormat();
+  if(f==null)return "";
+  String codec=f.sampleMimeType==null?"":f.sampleMimeType;
+  int bitrate=f.averageBitrate;
+  androidx.media3.common.Metadata meta=f.metadata;
+  if(meta!=null&&bitrate<=0)for(int i=0;i<meta.length();i++){
+   if(meta.get(i) instanceof androidx.media3.extractor.metadata.icy.IcyHeaders)
+    bitrate=((androidx.media3.extractor.metadata.icy.IcyHeaders)meta.get(i)).bitrate;
+  }
+  return RadioData.quality(codec,bitrate,f.sampleRate,f.channelCount);
+ }
  void openRadio(Uri uri){
   androidx.media3.exoplayer.ExoPlayer r=new androidx.media3.exoplayer.ExoPlayer.Builder(this).build();
   radio=r;
   r.addListener(new androidx.media3.common.Player.Listener(){
+   @Override public void onMetadata(androidx.media3.common.Metadata metadata){
+    if(r!=radio)return;
+    for(int i=0;i<metadata.length();i++){
+     if(metadata.get(i) instanceof androidx.media3.extractor.metadata.icy.IcyInfo){
+      String now=((androidx.media3.extractor.metadata.icy.IcyInfo)metadata.get(i)).title;
+      song=now==null?"":now.trim();publish();
+     }
+    }
+   }
    @Override public void onMediaMetadataChanged(androidx.media3.common.MediaMetadata m){
     if(r!=radio)return;
     song=PlayerTools.song(m.artist==null?"":m.artist.toString(),m.title==null?"":m.title.toString());
@@ -198,7 +220,7 @@ public class PlaybackService extends Service {
  void finish(){sleep(0);closeStream();releasePlayer();playing=false;audio.abandonAudioFocusRequest(focus);publishState();stopForeground(true);foreground=false;stopSelf();if(listener!=null)listener.run();}
  void releasePlayer(){song="";if(radio!=null){androidx.media3.exoplayer.ExoPlayer old=radio;radio=null;old.release();}ready=false;if(eq!=null){try{eq.release();}catch(Exception ignored){}eq=null;}if(player!=null){player.release();player=null;}}
  PendingIntent action(String a,int id){return PendingIntent.getService(this,id,new Intent(this,PlaybackService.class).setAction(a),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);}
- void publishState(){session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,name).putString(MediaMetadata.METADATA_KEY_ARTIST,"Home Audio Player").build());session.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_PLAY_PAUSE|PlaybackState.ACTION_STOP|PlaybackState.ACTION_SKIP_TO_NEXT|PlaybackState.ACTION_SKIP_TO_PREVIOUS).setState(playing?PlaybackState.STATE_PLAYING:ready?PlaybackState.STATE_PAUSED:player!=null?PlaybackState.STATE_BUFFERING:PlaybackState.STATE_STOPPED,PlaybackState.PLAYBACK_POSITION_UNKNOWN,playing?1:0).build());}
+ void publishState(){session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,song.isEmpty()?name:song).putString(MediaMetadata.METADATA_KEY_ARTIST,song.isEmpty()?"Home Audio Player":name).build());session.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_PLAY_PAUSE|PlaybackState.ACTION_STOP|PlaybackState.ACTION_SKIP_TO_NEXT|PlaybackState.ACTION_SKIP_TO_PREVIOUS).setState(playing?PlaybackState.STATE_PLAYING:ready?PlaybackState.STATE_PAUSED:player!=null?PlaybackState.STATE_BUFFERING:PlaybackState.STATE_STOPPED,PlaybackState.PLAYBACK_POSITION_UNKNOWN,playing?1:0).build());}
  void publish(){publishState();PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);session.setSessionActivity(open);
   Notification n=new Notification.Builder(this,"playback").setSmallIcon(android.R.drawable.ic_media_play).setContentTitle(name.isEmpty()?"Home Audio Player":name).setContentText(song.isEmpty()?status:song).setContentIntent(open).setVisibility(Notification.VISIBILITY_PUBLIC).setOngoing(playing).addAction(new Notification.Action.Builder(android.R.drawable.ic_media_previous,tr("Forrige","Previous","Zurück"),action("prev",1)).build()).addAction(new Notification.Action.Builder(playing?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play,tr("Play / pause","Play / pause","Start / Pause"),action("toggle",2)).build()).addAction(new Notification.Action.Builder(android.R.drawable.ic_media_next,tr("Næste","Next","Weiter"),action("next",3)).build()).addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,"Stop",action("stop",4)).build()).setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0,1,2)).build();
   if(!foreground){startForeground(101,n);foreground=true;}else getSystemService(NotificationManager.class).notify(101,n);

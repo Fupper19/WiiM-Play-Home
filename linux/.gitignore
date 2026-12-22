@@ -1,0 +1,10 @@
+wiimplay
+scan/scan
+\#*
+*~
+*.sublime-project
+*.sublime-workspace
+
+__pycache__/
+*.py[cod]
+.venv/

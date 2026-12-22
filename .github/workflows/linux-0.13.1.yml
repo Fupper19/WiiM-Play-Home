@@ -1,0 +1,64 @@
+name: Publish Linux Mint 0.13.1
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - linux/Home-Audio-Player-0.13.1-GitHub.zip
+permissions:
+  contents: write
+concurrency:
+  group: linux-release-0.13.1
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Verify original archive and packages
+        run: |
+          echo '8966cb4bf59ee66a5c596952817e0327d56d19432cef3513731f49213b675da5  linux/Home-Audio-Player-0.13.1-GitHub.zip' | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/linux-0131"
+          unzip -q linux/Home-Audio-Player-0.13.1-GitHub.zip -d "$RUNNER_TEMP/linux-0131"
+          cd "$RUNNER_TEMP/linux-0131/packages"
+          sha256sum -c SHA256SUMS
+          test "$(dpkg-deb -f wiimplay-home_0.13.1-1_all.deb Version)" = 0.13.1-1
+          test "$(dpkg-deb -f wiimplay-home_0.13.1-1_all.deb Package)" = wiimplay-home
+      - name: Publish original source tree and documentation
+        run: |
+          cp -a "$RUNNER_TEMP/linux-0131/." linux/
+          # Keep the platform landing page outside the imported source README.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("README.md")
+          s = p.read_text()
+          s = s.replace("[Desktop features and release status](linux/README.md) · DEB pending", "**[Download the Linux DEB](https://github.com/Fupper19/WiiM-Play-Home/releases/download/v0.13.1/wiimplay-home_0.13.1-1_all.deb)** · [Source and documentation](linux/README.md)")
+          p.write_text(s)
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f linux/
+          git add README.md
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish original Home Audio Player Linux 0.13.1"
+            git push origin HEAD:main
+          fi
+      - name: Publish Linux release without changing the Android latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v0.13.1 >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite its files."
+            exit 1
+          fi
+          gh release create v0.13.1 \
+            linux/packages/wiimplay-home_0.13.1-1_all.deb \
+            linux/packages/wiimplay-home-0.13.1.tar.gz \
+            linux/packages/SHA256SUMS \
+            linux/Home-Audio-Player-0.13.1-GitHub.zip \
+            --target "$(git rev-parse HEAD)" \
+            --title "Home Audio Player · Linux Mint 0.13.1" \
+            --notes-file linux/RELEASE-NOTES.md \
+            --latest=false

@@ -22,3 +22,11 @@ AirPlay discovery browses Bonjour _airplay._tcp and _raop._tcp alongside SSDP.
 On the same Wi-Fi, tap the output selector and choose Find WiiM / AirPlay.
 A question mark indicates a receiver whose WiiM control API has not yet been confirmed.
 Tapping it attempts verification again. Discovery never starts an AirPlay stream.
+
+## 1.3 Beta 4
+
+Select the WiiM output, then add tracks under Music or select a track from a saved playlist.
+The phone serves only the current track to the selected player over local HTTP.
+Keep both on the same trusted LAN. File format support depends on the receiver.
+Stop sharing with Stop or by selecting another output. The foreground playback service handles track changes.
+Home offers phone EQ curves and manual controls, or WiiM firmware presets for the selected output.

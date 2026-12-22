@@ -26,6 +26,93 @@ public class PlaybackService extends Service {
   });session.setActive(true);focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()).setOnAudioFocusChangeListener(v->{if(v==AudioManager.AUDIOFOCUS_LOSS||v==AudioManager.AUDIOFOCUS_LOSS_TRANSIENT||v==AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)pause();}).build();
  }
  @Override public int onStartCommand(Intent i,int flags,int id){String a=i==null?null:i.getAction();if("toggle".equals(a))toggle();else if("stop".equals(a))stopPlayback();else if("next".equals(a))step(1);else if("prev".equals(a))step(-1);return START_NOT_STICKY;}
+ final java.util.concurrent.ExecutorService network=java.util.concurrent.Executors.newSingleThreadExecutor();
+ final Handler main=new Handler(Looper.getMainLooper());
+ volatile int generation;
+ String destination="", protocol="";
+ TrackServer stream;
+ boolean remote(){return !destination.isEmpty();}
+ void closeStream(){
+  generation++;
+  destination="";
+  if(stream!=null){stream.close();stream=null;}
+ }
+ void command(String cmd){
+  String a=destination, scheme=protocol;
+  network.execute(()->{try{MainActivity.http(a,scheme,cmd);}catch(Exception ignored){}});
+ }
+ void playOn(String a,String scheme,ArrayList<Uri> list,int pos,boolean r,boolean s){
+  closeStream();releasePlayer();
+  queue=new ArrayList<>(list);index=pos;repeat=r;shuffle=s;
+  destination=a;protocol=scheme;source=queue.get(pos);
+  Uri track=source;
+  name=displayName(track);String label=name;
+  playing=false;status=tr("Forbinder til WiiM","Connecting to WiiM","Verbinde mit WiiM");publish();
+  int token=generation;
+  network.execute(()->{
+   TrackServer server=null;
+   try{
+    if(token!=generation)return;
+    java.net.InetAddress peer=java.net.InetAddress.getByName(a),local;
+    try(java.net.DatagramSocket route=new java.net.DatagramSocket()){
+     route.connect(peer,80);local=route.getLocalAddress();
+    }
+    if(!Room.privateIp(local.getHostAddress()))throw new java.io.IOException();
+    long length;
+    try(android.content.res.AssetFileDescriptor fd=getContentResolver().openAssetFileDescriptor(track,"r")){
+     length=fd.getLength();
+    }
+    String type=getContentResolver().getType(track);
+    server=new TrackServer(local,peer,()->getContentResolver().openInputStream(track),length,type,label);
+    if(token!=generation){server.close();return;}
+    String result=MainActivity.http(a,scheme,"setPlayerCmd:play:"+server.url());
+    if(!MainActivity.accepted(result))throw new java.io.IOException();
+    TrackServer opened=server;
+    main.post(()->{
+     if(token!=generation){opened.close();return;}
+     stream=opened;watchTrack(token,a,scheme,0,false);
+    });
+   }catch(Exception e){
+    if(server!=null)server.close();
+    main.post(()->{if(token==generation)remoteError();});
+   }
+  });
+ }
+ void remoteError(){
+  status=tr("Kan ikke afspille filen på WiiM","Cannot play file on WiiM","Datei auf WiiM nicht abspielbar");
+  android.widget.Toast.makeText(this,status,android.widget.Toast.LENGTH_LONG).show();
+  finish();
+ }
+ void watchTrack(int token,String a,String scheme,int misses,boolean started){
+  main.postDelayed(()->{
+   if(token!=generation)return;
+   network.execute(()->{
+    try{
+     org.json.JSONObject j=new org.json.JSONObject(MainActivity.http(a,scheme,"getPlayerStatus"));
+     String state=j.optString("status");
+     long at=j.optLong("curpos",-1),duration=j.optLong("totlen",0);
+     main.post(()->{
+      if(token!=generation)return;
+      if(state.equals("stop")&&started){
+       boolean ended=stream.downloaded&&(duration<=0||at<=0||at+2500>=duration);
+       if(ended&&advance())playOn(a,scheme,queue,index,repeat,shuffle);
+       else{status=tr("Stoppet","Stopped","Gestoppt");finish();}
+       return;
+      }
+      boolean active=state.equals("play")||state.equals("playing");
+      if(active!=playing||!ready){
+       ready=true;playing=active;status=playing?"WiiM · "+a:state.equals("pause")?"Pause":status;publish();
+      }
+      if(!started&&!active&&misses>=12){remoteError();return;}
+      watchTrack(token,a,scheme,active||started?0:misses+1,started||active);
+     });
+    }catch(Exception e){main.post(()->{
+     if(token!=generation)return;
+     if(misses>=5)remoteError();else watchTrack(token,a,scheme,misses+1,started);
+    });}
+   });
+  },1500);
+ }
  void begin(Uri u,String title,ArrayList<Uri> list,int pos,boolean r,boolean s){queue=new ArrayList<>(list);index=pos;repeat=r;shuffle=s;open(u,title);}
  String displayName(Uri u){try(android.database.Cursor c=getContentResolver().query(u,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())return c.getString(0);}catch(Exception ignored){}return String.valueOf(u.getLastPathSegment());}
  void open(Uri u,String title){releasePlayer();source=u;name=title;status=tr("Indlæser...","Loading...","Laden...");ready=false;playing=false;publish();try{
@@ -36,14 +123,27 @@ public class PlaybackService extends Service {
   p.setOnErrorListener((m,a,b)->{if(player==m){status=tr("Afspilningsfejl","Playback error","Wiedergabefehler");finish();}return true;});
   p.prepareAsync();
  }catch(Exception e){status=tr("Afspilningsfejl","Playback error","Wiedergabefehler");finish();}}
- void setupEq(){try{eq=new Equalizer(0,player.getAudioSessionId());android.content.SharedPreferences p=getSharedPreferences("audio_settings",0);for(short b=0;b<eq.getNumberOfBands();b++){short[] range=eq.getBandLevelRange();eq.setBandLevel(b,(short)Math.max(range[0],Math.min(range[1],p.getInt("eq"+b,0))));}eq.setEnabled(p.getBoolean("eq_enabled",false));}catch(Exception ignored){if(eq!=null){try{eq.release();}catch(Exception e){}eq=null;}}}
+ void applyEq(){
+  android.content.SharedPreferences p=getSharedPreferences("audio_settings",0);
+  int[][] curves={{0,0,0,0,0},{0,0,0,0,0},{0,0,0,0,0},{4,2,-2,2,4},{3,1,0,2,3},{-1,2,4,2,-1},{6,4,0,-1,-1},{-3,-1,3,4,1}};
+  int profile=p.getInt("curve",1);
+  short[] range=eq.getBandLevelRange();
+  for(short b=0;b<eq.getNumberOfBands();b++){
+   int hz=eq.getCenterFreq(b)/1000;
+   int slot=hz<140?0:hz<500?1:hz<2000?2:hz<6000?3:4;
+   int level=profile==1?p.getInt("eq"+b,0):100*curves[profile][slot];
+   eq.setBandLevel(b,(short)Math.max(range[0],Math.min(range[1],level)));
+  }
+  eq.setEnabled(p.getBoolean("eq_enabled",false));
+ }
+ void setupEq(){try{eq=new Equalizer(0,player.getAudioSessionId());applyEq();}catch(Exception ignored){if(eq!=null){try{eq.release();}catch(Exception e){}eq=null;}}}
  boolean advance(){if(queue.isEmpty())return false;if(shuffle&&queue.size()>1){index=(index+1+random.nextInt(queue.size()-1))%queue.size();return true;}if(index+1<queue.size()){index++;return true;}if(repeat){index=0;return true;}return false;}
- void step(int n){if(index>=0&&index+n>=0&&index+n<queue.size()){index+=n;Uri u=queue.get(index);open(u,displayName(u));}}
- void resumePlayback(){if(player!=null&&ready)try{if(audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED){player.start();playing=true;status=tr("Afspiller","Playing","Wiedergabe");publish();}}catch(Exception ignored){}}
- void pause(){if(player!=null&&ready)try{if(player.isPlaying())player.pause();playing=false;status="Pause";publish();}catch(Exception ignored){}}
+ void step(int n){if(index>=0&&index+n>=0&&index+n<queue.size()){index+=n;if(remote()){playOn(destination,protocol,queue,index,repeat,shuffle);return;}Uri u=queue.get(index);open(u,displayName(u));}}
+ void resumePlayback(){if(remote()){command("setPlayerCmd:resume");return;}if(player!=null&&ready)try{if(audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED){player.start();playing=true;status=tr("Afspiller","Playing","Wiedergabe");publish();}}catch(Exception ignored){}}
+ void pause(){if(remote()){command("setPlayerCmd:pause");return;}if(player!=null&&ready)try{if(player.isPlaying())player.pause();playing=false;status="Pause";publish();}catch(Exception ignored){}}
  void toggle(){if(playing)pause();else resumePlayback();}
- void stopPlayback(){status=tr("Stoppet","Stopped","Gestoppt");finish();}
- void finish(){releasePlayer();playing=false;audio.abandonAudioFocusRequest(focus);publishState();stopForeground(true);foreground=false;stopSelf();if(listener!=null)listener.run();}
+ void stopPlayback(){if(remote())command("setPlayerCmd:stop");status=tr("Stoppet","Stopped","Gestoppt");finish();}
+ void finish(){closeStream();releasePlayer();playing=false;audio.abandonAudioFocusRequest(focus);publishState();stopForeground(true);foreground=false;stopSelf();if(listener!=null)listener.run();}
  void releasePlayer(){ready=false;if(eq!=null){try{eq.release();}catch(Exception ignored){}eq=null;}if(player!=null){player.release();player=null;}}
  PendingIntent action(String a,int id){return PendingIntent.getService(this,id,new Intent(this,PlaybackService.class).setAction(a),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);}
  void publishState(){session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,name).putString(MediaMetadata.METADATA_KEY_ARTIST,"Home Audio Player").build());session.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_PLAY_PAUSE|PlaybackState.ACTION_STOP|PlaybackState.ACTION_SKIP_TO_NEXT|PlaybackState.ACTION_SKIP_TO_PREVIOUS).setState(playing?PlaybackState.STATE_PLAYING:ready?PlaybackState.STATE_PAUSED:player!=null?PlaybackState.STATE_BUFFERING:PlaybackState.STATE_STOPPED,PlaybackState.PLAYBACK_POSITION_UNKNOWN,playing?1:0).build());}
@@ -52,5 +152,5 @@ public class PlaybackService extends Service {
   if(!foreground){startForeground(101,n);foreground=true;}else getSystemService(NotificationManager.class).notify(101,n);
   if(listener!=null)listener.run();
  }
- @Override public void onDestroy(){releasePlayer();audio.abandonAudioFocusRequest(focus);session.release();super.onDestroy();}
+ @Override public void onDestroy(){closeStream();network.shutdownNow();releasePlayer();audio.abandonAudioFocusRequest(focus);session.release();super.onDestroy();}
 }

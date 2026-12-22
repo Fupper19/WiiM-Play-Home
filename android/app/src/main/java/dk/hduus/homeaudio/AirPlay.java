@@ -16,12 +16,14 @@ final class AirPlay implements AutoCloseable {
     private final Queue<NsdServiceInfo> pending = new ArrayDeque<>();
     private final Map<String,String> results = new LinkedHashMap<>();
     private final CountDownLatch done = new CountDownLatch(1);
+    private final Map<String,String> apple = new LinkedHashMap<>();
+    synchronized Map<String,String> apple(){return new LinkedHashMap<>(apple);}
     private boolean closed, resolving, draining;
 
     AirPlay(NsdManager manager) {
         nsd = manager;
         if (manager == null) return;
-        for (String type : new String[]{"_airplay._tcp.", "_raop._tcp."}) {
+        for (String type : new String[]{"_airplay._tcp.", "_raop._tcp.", "_linkplay._tcp."}) {
             NsdManager.DiscoveryListener listener = new NsdManager.DiscoveryListener() {
                 public void onDiscoveryStarted(String t) {}
                 public void onDiscoveryStopped(String t) {}
@@ -66,7 +68,9 @@ final class AirPlay implements AutoCloseable {
                 ? info.getHostAddresses() : Collections.singletonList(info.getHost());
             for (InetAddress host : hosts) {
                 if (host == null || !Room.privateIp(host.getHostAddress())) continue;
-                results.putIfAbsent(host.getHostAddress(),Room.airName(info.getServiceName()));
+                String label=Room.airName(info.getServiceName());
+                results.putIfAbsent(host.getHostAddress(),label);
+                if(!String.valueOf(info.getServiceType()).contains("_linkplay")) apple.putIfAbsent(host.getHostAddress(),label);
             }
         }
         resolving = false;

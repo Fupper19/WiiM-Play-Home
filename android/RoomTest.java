@@ -1,6 +1,12 @@
 package dk.hduus.homeaudio;
 public class RoomTest {
  public static void main(String[] args) {
+  assert Room.renderer("HTTP/1.1 200 OK\r\nST: urn:schemas-upnp-org:service:AVTransport:1");
+  assert Room.renderer("HTTP/1.1 200 OK\r\nServer: Linux WiiM/4.8");
+  assert !Room.renderer("HTTP/1.1 200 OK\r\nST: printer");
+  assert Room.compatible("WiiM_Mini","id",false,false,true);
+  assert Room.compatible("Muzo","id",true,true,false);
+  assert !Room.compatible("Printer","id",true,false,false);
   assert VisualMath.cover(336,800,false,false)==336;
   assert VisualMath.cover(1111,800,true,false)==450;
   assert VisualMath.cover(256,640,false,true)<=256;

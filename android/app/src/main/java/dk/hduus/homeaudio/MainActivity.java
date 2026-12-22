@@ -98,7 +98,7 @@ default:return 0;}}
  android.graphics.drawable.Drawable art=artImage.getDrawable();
  accent(art instanceof android.graphics.drawable.BitmapDrawable?((android.graphics.drawable.BitmapDrawable)art).getBitmap():null);
  }if(mini!=null)mini.setText((playing?"▶  ":"Ⅱ  ")+title.getText());}
- void about(){new AlertDialog.Builder(this).setTitle("Home Audio Player 1.3 Beta 8").setMessage("unofficial controller for wiim devices\n\n"+tr("Udviklet af HDUUS i samarbejde med ChatGPT","Developed by HDUUS with ChatGPT","Entwickelt von HDUUS mit ChatGPT")+"\nGPL v3+").setPositiveButton("OK",null).show();}
+ void about(){new AlertDialog.Builder(this).setTitle("Home Audio Player 1.3 Beta 9").setMessage("unofficial controller for wiim devices\n\n"+tr("Udviklet af HDUUS i samarbejde med ChatGPT","Developed by HDUUS with ChatGPT","Entwickelt von HDUUS mit ChatGPT")+"\nGPL v3+").setPositiveButton("OK",null).show();}
  @Override public void onCreate(Bundle b){super.onCreate(b);
   audio=(AudioManager)getSystemService(AUDIO_SERVICE);setVolumeControlStream(AudioManager.STREAM_MUSIC);
   prefs=getSharedPreferences("audio_settings",MODE_PRIVATE);appearance();country=tr("Alle lande","All countries","Alle Länder");favorites.addAll(prefs.getStringSet("favorites",Collections.emptySet()));repeat=prefs.getBoolean("repeat",false);shuffle=prefs.getBoolean("shuffle",false);recentStation=prefs.getString("recent","");
@@ -149,11 +149,11 @@ default:return 0;}}
   if(!hasWindowFocus()||SystemClock.elapsedRealtime()<nextRetry||scanning)return;
   if(!autoConnect&&(ip.isEmpty()||failures<2))return;
   nextRetry=SystemClock.elapsedRealtime()+30000;
-  if(autoConnect)reconnectKnown();
   scan(false);
  }
  void rememberOutput(String a){
   autoConnect=false;
+  if(privateIp(a))prefs.edit().putString("knownWiiM",a).apply();
   String id=ids.getOrDefault(a,"");
   if(id.isEmpty()&&a.equals(prefs.getString("lastAddress","")))id=prefs.getString("lastId","");
   prefs.edit().putString("lastAddress",a).putString("lastId",id).apply();
@@ -172,10 +172,12 @@ default:return 0;}}
  }
  void reconnectKnown(){
   if(!autoConnect)return;
+  for(String a:devices)if(schemes.containsKey(a))reconnect(a);
+  if(scanning||!autoConnect)return;
   nextRetry=SystemClock.elapsedRealtime()+30000;
   String last=prefs.getString("lastAddress","");
   if(privateIp(last))background.execute(()->{
-   if(probe(last))ui(()->{if(!devices.contains(last))devices.add(last);reconnect(last);});
+   if(probe(last))ui(()->{if(!devices.contains(last))devices.add(last);reconnect(last);refreshOutputs();});
   });
   // Only reconnect after a fresh probe, never from a cached IP alone.
  }
@@ -710,7 +712,7 @@ default:return 0;}}
  void music(){reset("music");body.addView(text(tr("Musik på telefon","Music on phone","Musik auf dem Telefon"),26,ink));body.addView(text(tr("Vælg lydudgang ovenfor. Hold telefonen på samme netværk som WiiM.","Select output above. Keep your phone on the same network as WiiM.","Ausgabe oben wählen. Telefon und WiiM im selben Netzwerk lassen."),14,muted));body.addView(button(libraryTitle()+"  ·  "+library.size(),()->readLibrary(true)));body.addView(button(tr("＋  Tilføj musikfiler","＋  Add music files","＋  Musikdateien hinzufügen"),this::pick));LinearLayout opts=row();weighted(opts,button(repeat?tr("Gentag: Til","Repeat: On","Wiederholen: An"):tr("Gentag: Fra","Repeat: Off","Wiederholen: Aus"),()->{repeat=!repeat;if(playback!=null)playback.repeat=repeat;prefs.edit().putBoolean("repeat",repeat).apply();music();}));weighted(opts,button(shuffle?tr("Bland: Til","Shuffle: On","Zufall: An"):tr("Bland: Fra","Shuffle: Off","Zufall: Aus"),()->{shuffle=!shuffle;if(playback!=null)playback.shuffle=shuffle;prefs.edit().putBoolean("shuffle",shuffle).apply();music();}));body.addView(opts);body.addView(button(tr("Gem musikliste","Save playlist","Wiedergabeliste speichern"),this::savePlaylist));body.addView(button(tr("Åbn musikliste","Open playlist","Wiedergabeliste öffnen"),this::loadPlaylist));queueView();attach(body,status,new LinearLayout.LayoutParams(-1,-2));}
  final Map<String,String> names=new ConcurrentHashMap<>(), ids=new ConcurrentHashMap<>();
  final ExecutorService scanner=Executors.newSingleThreadExecutor();
- boolean scanning,showResults;
+ boolean scanning;
  int ink=Color.WHITE, tile=Color.rgb(32,68,60);
  int language,theme;
  String tr(String da,String en,String de){return language==1?en:language==2?de:da;}
@@ -731,23 +733,68 @@ default:return 0;}}
  }
  String device(String a){return names.getOrDefault(a,"WiiM")+"  ·  "+a;}
  final Map<String,String> air=new LinkedHashMap<>();
- void outputs(){
-  List<String> addresses=new ArrayList<>(devices);
-  List<String> choices=new ArrayList<>(Arrays.asList(tr("Denne telefon","This phone","Dieses Telefon"),tr("Find WiiM / AirPlay","Discover WiiM / AirPlay","WiiM / AirPlay suchen"),tr("Indtast IP-adresse","Enter IP address","IP-Adresse eingeben"),tr("Multirum","Multiroom","Multiroom")));
-  for(String a:addresses)choices.add(device(a)+(air.containsKey(a)?" · AirPlay":""));
-  for(String a:air.keySet())if(!addresses.contains(a)){
-   addresses.add(a);choices.add("AirPlay · "+air.get(a)+" · "+a+"  ?");
+ AlertDialog outputDialog;
+ final List<String> outputAddresses=new ArrayList<>();
+ ArrayAdapter<String> outputAdapter;
+ String searchHint="";
+ void refreshOutputs(){
+  if(outputDialog==null||!outputDialog.isShowing())return;
+  outputAddresses.clear();outputAddresses.addAll(devices);
+  List<String> choices=new ArrayList<>(Arrays.asList(
+    tr("Denne telefon","This phone","Dieses Telefon"),
+    scanning?tr("Søger efter WiiM…","Searching for WiiM…","WiiM wird gesucht…"):tr("Find WiiM / AirPlay","Discover WiiM / AirPlay","WiiM / AirPlay suchen"),
+    tr("Indtast IP-adresse","Enter IP address","IP-Adresse eingeben"),
+    tr("Multirum","Multiroom","Multiroom")));
+  for(String a:devices)choices.add(device(a)+(air.containsKey(a)?" · AirPlay":""));
+  for(String a:air.keySet())if(!outputAddresses.contains(a)){
+   outputAddresses.add(a);choices.add("AirPlay · "+air.get(a)+" · "+a+"  ?");
   }
-  new AlertDialog.Builder(this).setTitle(tr("Vælg lydudgang","Choose output","Audioausgabe wählen")).setItems(choices.toArray(new String[0]),(d,w)->{
-   if(w==0)select("");else if(w==1)discover();else if(w==2)manual();else if(w==3)rooms();else {
-    String address=addresses.get(w-4);
+  outputAdapter.setNotifyOnChange(false);
+  outputAdapter.clear();outputAdapter.addAll(choices);outputAdapter.notifyDataSetChanged();
+  outputDialog.setTitle(searchHint.isEmpty()?tr("Vælg lydudgang","Choose output","Audioausgabe wählen"):searchHint);
+ }
+ void outputs(){
+  if(outputDialog!=null&&outputDialog.isShowing()){refreshOutputs();return;}
+  outputAdapter=new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,new ArrayList<String>());
+  ListView rows=new ListView(this);rows.setAdapter(outputAdapter);
+  outputDialog=new AlertDialog.Builder(this).setTitle(tr("Vælg lydudgang","Choose output","Audioausgabe wählen"))
+    .setView(rows).setNegativeButton(android.R.string.cancel,null).show();
+  rows.setOnItemClickListener((parent,view,w,id)->{
+   if(w==1){discover();return;}
+   outputDialog.dismiss();
+   if(w==0)select("");else if(w==2)manual();else if(w==3)rooms();else{
+    String address=outputAddresses.get(w-4);
     if(devices.contains(address))select(address);
-    else worker.execute(()->{
-     if(probe(address))ui(()->{if(!devices.contains(address))devices.add(address);select(address);});
-     else notice(tr("AirPlay fundet, men WiiM-styring svarer ikke","AirPlay found, but WiiM control is unavailable","AirPlay gefunden, aber WiiM-Steuerung nicht verfügbar"));
-    });
+    else connectAddress(address);
    }
-  }).show();
+  });
+  refreshOutputs();
+ }
+ void connectAddress(String a){
+  notice(tr("Forbinder til ","Connecting to ","Verbindung mit ")+a);
+  background.execute(()->{
+   boolean ok=probe(a);
+   ui(()->{
+    if(ok){
+     if(!devices.contains(a))devices.add(a);
+     select(a);updateOutput();searchHint="";
+    }else notice(tr("WiiM svarer ikke på ","WiiM not responding at ","WiiM antwortet nicht unter ")+a);
+   });
+  });
+ }
+ void manual(){
+  EditText input=new EditText(this);
+  input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
+  input.setSingleLine();input.setHint("192.168.1.100");
+  input.setText(prefs.getString("knownWiiM",""));input.selectAll();
+  AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("WiiM IP-adresse","WiiM IP address","WiiM IP-Adresse"))
+    .setMessage(tr("Find adressen i WiiM Home under enhedens netværksoplysninger.","Find the address in WiiM Home under device network details.","Adresse in den Netzwerkinformationen der WiiM Home App nachsehen."))
+    .setView(input).setNegativeButton(android.R.string.cancel,null).setPositiveButton(tr("Forbind","Connect","Verbinden"),null).show();
+  dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v->{
+   String a=input.getText().toString().trim();
+   if(!privateIp(a)){input.setError(tr("Angiv en lokal IPv4-adresse","Enter a local IPv4 address","Lokale IPv4-Adresse eingeben"));return;}
+   dialog.dismiss();connectAddress(a);
+  });
  }
  void rooms(){
   if(ip.isEmpty()){Toast.makeText(this,tr("Vælg først en WiiM som hovedenhed","Select a WiiM leader first","Zuerst ein WiiM-Hauptgerät wählen"),Toast.LENGTH_LONG).show();outputsForLeader();return;}
@@ -776,66 +823,111 @@ default:return 0;}}
   new AlertDialog.Builder(this).setTitle(tr("Vælg WiiM","Choose WiiM","WiiM wählen")).setItems(labels,(d,w)->{select(addresses[w]);rooms();}).show();
  }
  void notice(String msg){ui(()->{report(msg);Toast.makeText(this,msg,Toast.LENGTH_LONG).show();});}
- void discoverSSDP(Set<String> candidates,long discoverUntil){
+ final ExecutorService deviceChecks=Executors.newFixedThreadPool(5);
+ void discover(){outputs();scan(true);}
+ void candidate(String address,Set<String> submitted,List<Future<?>> checks,Set<String> found){
+  if(!privateIp(address)||!submitted.add(address)||submitted.size()>64)return;
+  checks.add(deviceChecks.submit(()->{
+   if(!probe(address)||Thread.currentThread().isInterrupted())return;
+   found.add(address);
+   ui(()->{
+    if(!devices.contains(address))devices.add(address);
+    searchHint="";reconnect(address);refreshOutputs();
+   });
+  }));
+ }
+ void scan(boolean show){
+  if(scanning)return;
+  scanning=true;searchHint="";refreshOutputs();
+  if(show)report(tr("Søger på lokalnet…","Searching local network…","Suche im lokalen Netzwerk…"));
+  String known=prefs.getString("knownWiiM",prefs.getString("lastAddress",""));
+  scanner.execute(()->{
+   Set<String> submitted=new LinkedHashSet<>(),found=ConcurrentHashMap.newKeySet();
+   List<Future<?>> checks=new ArrayList<>();
    WifiManager.MulticastLock lock=null;
    try{
-    WifiManager wifi=(WifiManager)getApplicationContext().getSystemService(WIFI_SERVICE);
-    if(wifi!=null){lock=wifi.createMulticastLock("homeaudio");lock.acquire();}
-    try(DatagramSocket socket=new DatagramSocket()){
-     socket.setSoTimeout(350);
-     for(String type:new String[]{"urn:schemas-upnp-org:device:MediaRenderer:1","ssdp:all"}){
+    candidate(known,submitted,checks,found);
+    try{
+     WifiManager wifi=(WifiManager)getApplicationContext().getSystemService(WIFI_SERVICE);
+     if(wifi!=null){lock=wifi.createMulticastLock("homeaudio");lock.acquire();}
+    }catch(RuntimeException ignored){}
+    long end=SystemClock.elapsedRealtime()+5500;
+    try(AirPlay browser=new AirPlay(getSystemService(android.net.nsd.NsdManager.class))){
+     discoverSSDP(a->candidate(a,submitted,checks,found),end);
+     long left=end-SystemClock.elapsedRealtime();
+     if(left>0)Thread.sleep(left);
+     Map<String,String> announced=browser.collect();
+     Map<String,String> apple=browser.apple();
+     ui(()->{air.clear();air.putAll(apple);refreshOutputs();});
+     for(String a:announced.keySet())candidate(a,submitted,checks,found);
+    }
+    long deadline=SystemClock.elapsedRealtime()+11000;
+    for(Future<?> check:checks)try{
+     check.get(Math.max(1,deadline-SystemClock.elapsedRealtime()),TimeUnit.MILLISECONDS);
+    }catch(ExecutionException|TimeoutException ignored){}
+   }catch(InterruptedException e){Thread.currentThread().interrupt();}
+   finally{
+    for(Future<?> check:checks)if(!check.isDone())check.cancel(true);
+    if(lock!=null&&lock.isHeld())lock.release();
+    ui(()->{
+     scanning=false;
+     if(ip.isEmpty())output.setText(tr("Denne telefon","This phone","Dieses Telefon")+"  ·  WiiM "+devices.size()+(air.isEmpty()?"":"  ·  AirPlay "+air.size())+"  ▾");
+     if(found.isEmpty()&&devices.isEmpty()){
+      searchHint=tr("Ingen WiiM fundet. Tjek Wi-Fi eller brug IP.","No WiiM found. Check Wi-Fi or enter IP.","Kein WiiM. WLAN prüfen oder IP eingeben.");
+     }else searchHint="";
+     if(show)report(found.isEmpty()?searchHint:tr("WiiM fundet","WiiM found","WiiM gefunden")+" · "+found.size());
+     refreshOutputs();
+    });
+   }
+  });
+ }
+ void discoverSSDP(java.util.function.Consumer<String> found,long end){
+  try(DatagramSocket socket=new DatagramSocket()){
+   // Prefer Wi-Fi for multicast even if Android selected mobile data as its default route.
+   try{
+    android.net.ConnectivityManager cm=getSystemService(android.net.ConnectivityManager.class);
+    for(android.net.Network network:cm.getAllNetworks()){
+     android.net.NetworkCapabilities cap=cm.getNetworkCapabilities(network);
+     if(cap!=null&&cap.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)){
+      network.bindSocket(socket);break;
+     }
+    }
+   }catch(Exception ignored){}
+   socket.setSoTimeout(300);
+   long next=0;
+   while(SystemClock.elapsedRealtime()<end&&!Thread.currentThread().isInterrupted()){
+    if(SystemClock.elapsedRealtime()>=next){
+     next=SystemClock.elapsedRealtime()+2150;
+     for(String type:new String[]{"urn:schemas-upnp-org:device:MediaRenderer:1","ssdp:all","urn:schemas-upnp-org:service:AVTransport:1"}){
       byte[] q=("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: "+type+"\r\n\r\n").getBytes("US-ASCII");
       socket.send(new DatagramPacket(q,q.length,InetAddress.getByName("239.255.255.250"),1900));
      }
-     long end=discoverUntil;
-     while(SystemClock.elapsedRealtime()<end&&candidates.size()<48&&!Thread.currentThread().isInterrupted()){
-      try{
-       DatagramPacket p=new DatagramPacket(new byte[4096],4096);socket.receive(p);
-       String a=p.getAddress().getHostAddress();
-       String reply=new String(p.getData(),0,p.getLength(),"US-ASCII").toLowerCase(Locale.ROOT);
-       if(privateIp(a)&&(reply.contains("mediarenderer")||reply.contains("wiim")||reply.contains("linkplay")))candidates.add(a);
-      }catch(SocketTimeoutException ignored){}
-     }
     }
-   }catch(Exception ignored){}finally{if(lock!=null&&lock.isHeld())lock.release();}
+    try{
+     DatagramPacket packet=new DatagramPacket(new byte[4096],4096);socket.receive(packet);
+     String data=new String(packet.getData(),0,packet.getLength(),"US-ASCII");
+     if(Room.renderer(data))found.accept(packet.getAddress().getHostAddress());
+    }catch(SocketTimeoutException ignored){}
+   }
+  }catch(IOException|SecurityException ignored){}
  }
- void discover(){scan(true);}
- void scan(boolean show){
-  showResults|=show;
-  if(show)report(tr("Søger på lokalnet...","Searching local network...","Suche im lokalen Netzwerk..."));
-  if(scanning)return;
-  scanning=true;
-  scanner.execute(()->{
-   LinkedHashSet<String> candidates=new LinkedHashSet<>();
-   Map<String,String> discovered;
-   try(AirPlay browser=new AirPlay(getSystemService(android.net.nsd.NsdManager.class))){
-    long started=SystemClock.elapsedRealtime();
-    discoverSSDP(candidates,started+4500);
-    long left=started+4500-SystemClock.elapsedRealtime();
-    if(left>0)SystemClock.sleep(left);
-    if(Thread.currentThread().isInterrupted())return;
-    discovered=browser.collect();
+ boolean probe(String a){
+  if(!privateIp(a))return false;
+  for(String scheme:new String[]{"https","http","https4443"}){
+   for(String cmd:new String[]{"getStatusEx","getStatus"}){
+    if(Thread.currentThread().isInterrupted())return false;
+    try{
+     JSONObject j=new JSONObject(request(a,scheme,cmd));
+     String id=j.optString("uuid",j.optString("UUID","")).trim();
+     String name=j.optString("DeviceName",j.optString("deviceName","")).trim();
+     String model=j.optString("project")+" "+j.optString("project_build_name")+" "+j.optString("brand")+" "+j.optString("hardware")+" "+name;
+     if(!Room.compatible(model,id,j.has("firmware"),!name.isEmpty(),j.has("project")))continue;
+     schemes.put(a,scheme);names.put(a,name.isEmpty()?"WiiM":name);ids.put(a,id);return true;
+    }catch(java.net.ConnectException|java.net.SocketTimeoutException|javax.net.ssl.SSLException e){break;}
+    catch(Exception ignored){}
    }
-   LinkedHashSet<String> merged=new LinkedHashSet<>(discovered.keySet());
-   merged.addAll(candidates);
-   ArrayList<String> found=new ArrayList<>();
-   ui(()->{air.clear();air.putAll(discovered);
-    if(showResults&&!air.isEmpty()){showResults=false;outputs();}
-    if(ip.isEmpty()&&!air.isEmpty())output.setText(tr("Denne telefon","This phone","Dieses Telefon")+"  ·  AirPlay  "+air.size()+"  ▾");
-   });
-   for(String a:merged){
-    if(Thread.currentThread().isInterrupted())return;
-    if(probe(a)){found.add(a);ui(()->{reconnect(a);if(!devices.contains(a))devices.add(a);});}
-   }
-   ui(()->{
-    scanning=false;
-    for(String a:found)if(!devices.contains(a))devices.add(a);
-    if(ip.isEmpty())output.setText(tr("Lydudgang: Denne telefon","Output: This phone","Ausgabe: Dieses Telefon")+"   ·   WiiM  "+devices.size()+(air.isEmpty()?"":" · AirPlay "+air.size())+"  ▾");
-    if(!showResults)return;
-    showResults=false;
-    if(found.isEmpty()&&air.isEmpty())notice(tr("Ingen WiiM fundet. Prøv IP-adresse.","No WiiM found. Try an IP address.","Kein WiiM gefunden. IP-Adresse eingeben."));else outputs();
-   });
-  });
+  }
+  return false;
  }
  void settings(){reset("settings");body.addView(text(tr("Indstillinger","Settings","Einstellungen"),26,ink));option("language",tr("Sprog","Language","Sprache"),language,new String[]{"Dansk","English","Deutsch"});
  option("theme",tr("Tema","Theme","Design"),theme,new String[]{tr("Automatisk","Automatic","Automatisch"),tr("Lyst","Light","Hell"),tr("Mørkt","Dark","Dunkel")});
@@ -948,13 +1040,11 @@ default:return 0;}}
  void loadPlaylist(){ArrayList<String> names=new ArrayList<>();for(String k:prefs.getAll().keySet())if(k.startsWith("playlist:"))names.add(k.substring(9));Collections.sort(names);if(names.isEmpty()){report(tr("Ingen gemte musiklister","No saved playlists","Keine gespeicherten Listen"));return;}String[] a=names.toArray(new String[0]);new AlertDialog.Builder(this).setTitle(tr("Åbn musikliste","Open playlist","Wiedergabeliste öffnen")).setItems(a,(d,w)->{try{org.json.JSONArray j=new org.json.JSONArray(prefs.getString("playlist:"+a[w],"[]"));release();files.clear();index=-1;for(int i=0;i<j.length();i++)files.add(Uri.parse(j.getString(i)));music();report(tr("Musikliste åbnet","Playlist opened","Wiedergabeliste geöffnet"));}catch(Exception e){report(tr("Kunne ikke åbne musikliste","Could not open playlist","Öffnen fehlgeschlagen"));}}).setNeutralButton(tr("Slet liste","Delete list","Liste löschen"),(d,w)->new AlertDialog.Builder(this).setTitle(tr("Slet musikliste","Delete playlist","Wiedergabeliste löschen")).setItems(a,(dd,ww)->{prefs.edit().remove("playlist:"+a[ww]).apply();report(tr("Musikliste slettet","Playlist deleted","Liste gelöscht"));}).show()).show();}
  static boolean privateIp(String a){return Room.privateIp(a);}
  String request(String a,String scheme,String cmd)throws Exception{return http(a,scheme,cmd);}
- static String http(String a,String scheme,String cmd)throws Exception{if(!privateIp(a))throw new IOException("Local IPv4 only");URL url=new URL(scheme+"://"+a+"/httpapi.asp?command="+URLEncoder.encode(cmd,"UTF-8").replace("+","%20"));HttpURLConnection c=(HttpURLConnection)url.openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(1800);c.setReadTimeout(2500);if(c instanceof HttpsURLConnection){SSLContext sc=SSLContext.getInstance("TLS");sc.init(null,new TrustManager[]{new X509TrustManager(){public java.security.cert.X509Certificate[] getAcceptedIssuers(){return new java.security.cert.X509Certificate[0];}public void checkClientTrusted(java.security.cert.X509Certificate[] c,String a){}public void checkServerTrusted(java.security.cert.X509Certificate[] c,String a){}}},null);HttpsURLConnection h=(HttpsURLConnection)c;h.setSSLSocketFactory(sc.getSocketFactory());h.setHostnameVerifier((host,session)->host.equals(a));}try(InputStream in=c.getInputStream();ByteArrayOutputStream o=new ByteArrayOutputStream()){byte[] b=new byte[2048];int n;while((n=in.read(b))!=-1){o.write(b,0,n);if(o.size()>131072)throw new IOException("Response too large");}return o.toString("UTF-8").trim();}finally{c.disconnect();}}
- boolean probe(String a){if(!privateIp(a))return false;for(String s:new String[]{"https","http"})try{JSONObject j=new JSONObject(request(a,s,"getStatusEx"));String id=j.toString().toLowerCase(Locale.ROOT);if((id.contains("wiim")||id.contains("linkplay"))&&(j.has("uuid")||j.has("firmware")||j.has("project"))){schemes.put(a,s);names.put(a,j.optString("DeviceName",j.optString("deviceName","WiiM")));ids.put(a,j.optString("uuid"));return true;}}catch(Exception ignored){}return false;}
+ static String http(String a,String scheme,String cmd)throws Exception{if(!privateIp(a))throw new IOException("Local IPv4 only");URL url=new URL((scheme.equals("https4443")?"https://"+a+":4443":scheme+"://"+a)+"/httpapi.asp?command="+URLEncoder.encode(cmd,"UTF-8").replace("+","%20"));HttpURLConnection c=(HttpURLConnection)url.openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(1800);c.setReadTimeout(2500);if(c instanceof HttpsURLConnection){SSLContext sc=SSLContext.getInstance("TLS");sc.init(null,new TrustManager[]{new X509TrustManager(){public java.security.cert.X509Certificate[] getAcceptedIssuers(){return new java.security.cert.X509Certificate[0];}public void checkClientTrusted(java.security.cert.X509Certificate[] c,String a){}public void checkServerTrusted(java.security.cert.X509Certificate[] c,String a){}}},null);HttpsURLConnection h=(HttpsURLConnection)c;h.setSSLSocketFactory(sc.getSocketFactory());h.setHostnameVerifier((host,session)->host.equals(a));}try(InputStream in=c.getInputStream();ByteArrayOutputStream o=new ByteArrayOutputStream()){byte[] b=new byte[2048];int n;while((n=in.read(b))!=-1){o.write(b,0,n);if(o.size()>131072)throw new IOException("Response too large");}return o.toString("UTF-8").trim();}finally{c.disconnect();}}
  void send(String cmd){String a=ip;worker.execute(()->{try{String r=request(a,schemes.getOrDefault(a,"https"),cmd);boolean ok=r.equalsIgnoreCase("OK");if(!ok)try{ok=new JSONObject(r).optString("status").equalsIgnoreCase("OK");}catch(Exception ignored){}final String msg=ok?tr("Kommando sendt","Command sent","Befehl gesendet"):tr("WiiM afviste kommandoen: ","WiiM rejected command: ","WiiM lehnte Befehl ab: ")+r;ui(()->{if(ip.equals(a))report(msg);});}catch(Exception e){ui(()->report(tr("WiiM svarer ikke: ","WiiM not responding: ","WiiM antwortet nicht: ")+e.getMessage()));}});}
- void manual(){EditText input=new EditText(this);input.setInputType(3);input.setHint("192.168.1.100");new AlertDialog.Builder(this).setTitle(tr("WiiM IP-adresse","WiiM IP address","WiiM IP-Adresse")).setView(input).setNegativeButton(tr("Annuller","Cancel","Abbrechen"),null).setPositiveButton(tr("Forbind","Connect","Verbinden"),(d,w)->{String a=input.getText().toString().trim();report(tr("Søger...","Searching...","Suche..."));worker.execute(()->{boolean ok=probe(a);ui(()->{if(ok){if(!devices.contains(a))devices.add(a);select(a);}else notice(tr("WiiM ikke fundet på ","WiiM not found at ","Kein WiiM unter ")+a);});});}).show();}
  @Override public Object onRetainNonConfigurationInstance(){return new ArrayList<>(files);}
  @Override protected void onSaveInstanceState(Bundle b){
   super.onSaveInstanceState(b);b.putBoolean("full",full);b.putString("ip",ip);b.putString("scheme",schemes.getOrDefault(ip,"https"));b.putString("page",page);b.putString("track",current);b.putStringArrayList("devices",devices);if(files.size()<100)b.putParcelableArrayList("files",files);
  }
- @Override protected void onDestroy(){disposed=true;handler.removeCallbacksAndMessages(null);if(playback!=null)playback.listener=null;try{unbindService(connection);}catch(Exception ignored){}background.shutdownNow();scanner.shutdownNow();worker.shutdownNow();super.onDestroy();}
+ @Override protected void onDestroy(){disposed=true;handler.removeCallbacksAndMessages(null);if(playback!=null)playback.listener=null;try{unbindService(connection);}catch(Exception ignored){}if(outputDialog!=null)outputDialog.dismiss();background.shutdownNow();scanner.shutdownNow();deviceChecks.shutdownNow();worker.shutdownNow();super.onDestroy();}
 }

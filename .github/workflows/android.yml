@@ -38,11 +38,11 @@ jobs:
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify android/app/build/outputs/apk/debug/app-debug.apk
       - name: Name APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk Home-Audio-Player-Android-1.3-beta8.apk
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk Home-Audio-Player-Android-1.3-beta9.apk
       - uses: actions/upload-artifact@v4
         with:
           name: Home-Audio-Player-Android
-          path: Home-Audio-Player-Android-1.3-beta8.apk
+          path: Home-Audio-Player-Android-1.3-beta9.apk
           if-no-files-found: error
   publish:
     needs: build
@@ -62,4 +62,4 @@ jobs:
         run: |
           for f in *.apk; do "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$f"; done
           sha256sum *.apk > SHA256SUMS
-          gh release create android-1.3-beta8 --target "$GITHUB_SHA" --prerelease --title "Home Audio Player · Android 1.3 Beta 8" --notes "Larger artwork, cover colors, six accent choices, tablet navigation, fullscreen and optional audio spectrum for phone playback. WiiM shows an animation. Separate debug-signed APK." *.apk SHA256SUMS
+          gh release create android-1.3-beta9 --target "$GITHUB_SHA" --prerelease --title "Home Audio Player · Android 1.3 Beta 9" --notes "WiiM Mini discovery fixes: live results, repeated Wi-Fi SSDP, LinkPlay Bonjour, additional device status checks and remembered address. Separate debug-signed APK." *.apk SHA256SUMS

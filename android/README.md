@@ -101,3 +101,14 @@ The spectrum can also be disabled. Beta 8 installs separately from Beta 7.
 
 CI runs JVM tests for color selection, sizing and FFT bars, plus Robolectric phone/tablet
 screen tests. Hardware rendering, audio effects and tablet ergonomics still need device tests.
+
+## 1.3 Beta 9
+
+Open Output and leave the list open while WiiM devices are verified. Results update in
+place, including when unrelated AirPlay services answer first. Tap Find WiiM / AirPlay
+to repeat discovery. SSDP requests are repeated on Wi-Fi. Bonjour includes LinkPlay.
+The app tries getStatusEx and getStatus on compatible HTTP/HTTPS endpoints. Only private
+IPv4 addresses advertised by devices, manually entered, or previously selected are checked.
+Choosing phone playback still disables auto-selection. A previously selected WiiM address
+is retained within Beta 9 so it can be checked even if multicast is unavailable.
+Beta 9 is separate from Beta 8. On first use you can enter your speaker IP from WiiM Home.

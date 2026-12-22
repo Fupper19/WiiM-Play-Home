@@ -95,7 +95,7 @@ public class PlaybackService extends Service {
       if(token!=generation)return;
       if(state.equals("stop")&&started){
        boolean ended=stream.downloaded&&(duration<=0||at<=0||at+2500>=duration);
-       if(ended&&advance())playOn(a,scheme,queue,index,repeat,shuffle);
+       if(ended&&(deadline==0||SystemClock.elapsedRealtime()<deadline)&&advance())playOn(a,scheme,queue,index,repeat,shuffle);
        else{status=tr("Stoppet","Stopped","Gestoppt");finish();}
        return;
       }
@@ -115,8 +115,58 @@ public class PlaybackService extends Service {
  }
  void begin(Uri u,String title,ArrayList<Uri> list,int pos,boolean r,boolean s){queue=new ArrayList<>(list);index=pos;repeat=r;shuffle=s;open(u,title);}
  String displayName(Uri u){try(android.database.Cursor c=getContentResolver().query(u,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())return c.getString(0);}catch(Exception ignored){}return String.valueOf(u.getLastPathSegment());}
+ androidx.media3.exoplayer.ExoPlayer radio;
+ String song="";
+ boolean hasLocal(){return player!=null||radio!=null;}
+ void openRadio(Uri uri){
+  androidx.media3.exoplayer.ExoPlayer r=new androidx.media3.exoplayer.ExoPlayer.Builder(this).build();
+  radio=r;
+  r.addListener(new androidx.media3.common.Player.Listener(){
+   @Override public void onMediaMetadataChanged(androidx.media3.common.MediaMetadata m){
+    if(r!=radio)return;
+    song=PlayerTools.song(m.artist==null?"":m.artist.toString(),m.title==null?"":m.title.toString());
+    publish();
+   }
+   @Override public void onAudioSessionIdChanged(int id){
+    if(r==radio&&id>0){
+     if(eq!=null){eq.release();eq=null;}
+     setupEq();
+    }
+   }
+   @Override public void onIsPlayingChanged(boolean value){
+    if(r!=radio)return;
+    playing=value;
+    if(value){ready=true;status=tr("Afspiller","Playing","Wiedergabe");}
+    else if(ready)status="Pause";
+    publish();
+   }
+   @Override public void onPlayerError(androidx.media3.common.PlaybackException error){
+    if(r!=radio)return;
+    // Keep platform playback as a fallback for streams unsupported by Media3.
+    fallback=true;
+    open(uri,name);
+   }
+  });
+  r.setMediaItem(androidx.media3.common.MediaItem.fromUri(uri));r.prepare();r.play();
+ }
+ boolean fallback;
+ long deadline;
+ final Runnable timeout=new Runnable(){
+  public void run(){
+   long left=deadline-SystemClock.elapsedRealtime();
+   if(deadline==0)return;
+   if(left<=0){deadline=0;stopPlayback();}
+   else main.postDelayed(this,Math.min(left,15000));
+  }
+ };
+ void sleep(int minutes){
+  main.removeCallbacks(timeout);
+  deadline=minutes==0?0:SystemClock.elapsedRealtime()+minutes*60000L;
+  if(deadline!=0)main.post(timeout);
+ }
  void open(Uri u,String title){releasePlayer();source=u;name=title;status=tr("Indlæser...","Loading...","Laden...");ready=false;playing=false;publish();try{
   if(audio.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){status=tr("Lydoptaget","Audio busy","Audio belegt");finish();return;}
+  if(index<0&&!fallback){openRadio(u);return;}fallback=false;
   MediaPlayer p=new MediaPlayer();player=p;p.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());p.setDataSource(this,u);p.setVolume(1f,1f);
   p.setOnPreparedListener(m->{if(player==m){ready=true;setupEq();m.start();playing=true;status=tr("Afspiller","Playing","Wiedergabe");publish();}});
   p.setOnCompletionListener(m->{if(player!=m)return;if(index>=0&&advance()){Uri next=queue.get(index);open(next,displayName(next));}else{status=tr("Færdig","Finished","Beendet");finish();}});
@@ -136,21 +186,21 @@ public class PlaybackService extends Service {
   }
   eq.setEnabled(p.getBoolean("eq_enabled",false));
  }
- void setupEq(){try{eq=new Equalizer(0,player.getAudioSessionId());applyEq();}catch(Exception ignored){if(eq!=null){try{eq.release();}catch(Exception e){}eq=null;}}}
+ void setupEq(){try{eq=new Equalizer(0,radio==null?player.getAudioSessionId():radio.getAudioSessionId());applyEq();}catch(Exception ignored){if(eq!=null){try{eq.release();}catch(Exception e){}eq=null;}}}
  boolean advance(){if(queue.isEmpty())return false;if(shuffle&&queue.size()>1){index=(index+1+random.nextInt(queue.size()-1))%queue.size();return true;}if(index+1<queue.size()){index++;return true;}if(repeat){index=0;return true;}return false;}
  void step(int n){if(index>=0&&index+n>=0&&index+n<queue.size()){index+=n;if(remote()){playOn(destination,protocol,queue,index,repeat,shuffle);return;}Uri u=queue.get(index);open(u,displayName(u));}}
- void resumePlayback(){if(remote()){command("setPlayerCmd:resume");return;}if(player!=null&&ready)try{if(audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED){player.start();playing=true;status=tr("Afspiller","Playing","Wiedergabe");publish();}}catch(Exception ignored){}}
- void pause(){if(remote()){command("setPlayerCmd:pause");return;}if(player!=null&&ready)try{if(player.isPlaying())player.pause();playing=false;status="Pause";publish();}catch(Exception ignored){}}
+ void resumePlayback(){if(radio!=null){if(audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED)radio.play();return;}if(remote()){command("setPlayerCmd:resume");return;}if(player!=null&&ready)try{if(audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED){player.start();playing=true;status=tr("Afspiller","Playing","Wiedergabe");publish();}}catch(Exception ignored){}}
+ void pause(){if(radio!=null){radio.pause();return;}if(remote()){command("setPlayerCmd:pause");return;}if(player!=null&&ready)try{if(player.isPlaying())player.pause();playing=false;status="Pause";publish();}catch(Exception ignored){}}
  void toggle(){if(playing)pause();else resumePlayback();}
  void stopPlayback(){if(remote())command("setPlayerCmd:stop");status=tr("Stoppet","Stopped","Gestoppt");finish();}
- void finish(){closeStream();releasePlayer();playing=false;audio.abandonAudioFocusRequest(focus);publishState();stopForeground(true);foreground=false;stopSelf();if(listener!=null)listener.run();}
- void releasePlayer(){ready=false;if(eq!=null){try{eq.release();}catch(Exception ignored){}eq=null;}if(player!=null){player.release();player=null;}}
+ void finish(){sleep(0);closeStream();releasePlayer();playing=false;audio.abandonAudioFocusRequest(focus);publishState();stopForeground(true);foreground=false;stopSelf();if(listener!=null)listener.run();}
+ void releasePlayer(){song="";if(radio!=null){androidx.media3.exoplayer.ExoPlayer old=radio;radio=null;old.release();}ready=false;if(eq!=null){try{eq.release();}catch(Exception ignored){}eq=null;}if(player!=null){player.release();player=null;}}
  PendingIntent action(String a,int id){return PendingIntent.getService(this,id,new Intent(this,PlaybackService.class).setAction(a),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);}
  void publishState(){session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,name).putString(MediaMetadata.METADATA_KEY_ARTIST,"Home Audio Player").build());session.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_PLAY_PAUSE|PlaybackState.ACTION_STOP|PlaybackState.ACTION_SKIP_TO_NEXT|PlaybackState.ACTION_SKIP_TO_PREVIOUS).setState(playing?PlaybackState.STATE_PLAYING:ready?PlaybackState.STATE_PAUSED:player!=null?PlaybackState.STATE_BUFFERING:PlaybackState.STATE_STOPPED,PlaybackState.PLAYBACK_POSITION_UNKNOWN,playing?1:0).build());}
  void publish(){publishState();PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);session.setSessionActivity(open);
-  Notification n=new Notification.Builder(this,"playback").setSmallIcon(android.R.drawable.ic_media_play).setContentTitle(name.isEmpty()?"Home Audio Player":name).setContentText(status).setContentIntent(open).setVisibility(Notification.VISIBILITY_PUBLIC).setOngoing(playing).addAction(new Notification.Action.Builder(android.R.drawable.ic_media_previous,tr("Forrige","Previous","Zurück"),action("prev",1)).build()).addAction(new Notification.Action.Builder(playing?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play,tr("Play / pause","Play / pause","Start / Pause"),action("toggle",2)).build()).addAction(new Notification.Action.Builder(android.R.drawable.ic_media_next,tr("Næste","Next","Weiter"),action("next",3)).build()).addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,"Stop",action("stop",4)).build()).setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0,1,2)).build();
+  Notification n=new Notification.Builder(this,"playback").setSmallIcon(android.R.drawable.ic_media_play).setContentTitle(name.isEmpty()?"Home Audio Player":name).setContentText(song.isEmpty()?status:song).setContentIntent(open).setVisibility(Notification.VISIBILITY_PUBLIC).setOngoing(playing).addAction(new Notification.Action.Builder(android.R.drawable.ic_media_previous,tr("Forrige","Previous","Zurück"),action("prev",1)).build()).addAction(new Notification.Action.Builder(playing?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play,tr("Play / pause","Play / pause","Start / Pause"),action("toggle",2)).build()).addAction(new Notification.Action.Builder(android.R.drawable.ic_media_next,tr("Næste","Next","Weiter"),action("next",3)).build()).addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,"Stop",action("stop",4)).build()).setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0,1,2)).build();
   if(!foreground){startForeground(101,n);foreground=true;}else getSystemService(NotificationManager.class).notify(101,n);
   if(listener!=null)listener.run();
  }
- @Override public void onDestroy(){closeStream();network.shutdownNow();releasePlayer();audio.abandonAudioFocusRequest(focus);session.release();super.onDestroy();}
+ @Override public void onDestroy(){sleep(0);closeStream();network.shutdownNow();releasePlayer();audio.abandonAudioFocusRequest(focus);session.release();super.onDestroy();}
 }

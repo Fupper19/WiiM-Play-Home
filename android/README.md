@@ -82,3 +82,22 @@ Tone controls require the stereo Eq10HP plugin for the current input. Bass chang
 clamped to ±12 dB per band. Saving a tone change activates graphic EQ.
 Channel balance is detected independently. Writes are checked by reading back.
 Device compatibility and actual audio output still require hardware testing.
+
+## 1.3 Beta 8
+
+Tap the cover or the expand button in Now Playing for fullscreen. Tap again, close or use
+Android Back to return. Tablets with at least 600 dp of available and smallest width use a
+side menu. Wider players place controls alongside artwork.
+
+Settings → Colors offers six fixed accents or an automatic accent sampled from embedded
+album art and bundled radio logos. Neutral images fall back to mint. Artwork is loaded
+off the UI thread and the accent is adjusted for light and dark themes.
+
+Settings → Spectrum defaults to decorative animation. Follow phone audio is opt-in and
+uses Android Visualizer only on a positive audio session ID from this app's local player.
+Android requires RECORD_AUDIO for this API. No microphone capture, storage or upload is used.
+The display falls back to animation for WiiM, permission denial or unsupported devices.
+The spectrum can also be disabled. Beta 8 installs separately from Beta 7.
+
+CI runs JVM tests for color selection, sizing and FFT bars, plus Robolectric phone/tablet
+screen tests. Hardware rendering, audio effects and tablet ergonomics still need device tests.

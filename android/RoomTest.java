@@ -1,6 +1,14 @@
 package dk.hduus.homeaudio;
 public class RoomTest {
  public static void main(String[] args) {
+  assert VisualMath.cover(336,800,false,false)==336;
+  assert VisualMath.cover(1111,800,true,false)==450;
+  assert VisualMath.cover(256,640,false,true)<=256;
+  assert VisualMath.dominant(new int[]{0xffffffff,0xffff0000,0xffff0000,0xff00ff00},0)==0xffff0000;
+  assert VisualMath.dominant(new int[]{0xff111111,0x00123456},42)==42;
+  float[] bars=new float[44];byte[] fft=new byte[1024];fft[2]=100;VisualMath.spectrum(fft,bars);
+  assert bars[0]>0.9f&&bars[43]==0;
+  for(float bar:bars)assert bar>=0&&bar<=1;
   assert Speaker.source("1").equals("AirPlay");
   assert Speaker.source("41").equals("Bluetooth");
   assert Speaker.source("10").equals("Wi-Fi");

@@ -7,3 +7,11 @@ The first beta includes radio (51 saved streams from the desktop catalog), local
 Build: JDK 17, Android SDK 35, Gradle 8.9, run gradle :app:assembleDebug in android/. GitHub Actions uploads the debug-signed APK for testing. Debug keys may change across builds; uninstalling the previous debug APK may be needed. No production signing key is stored in this repository.
 
 Original WiiM Play: Scott Shumate (ShumaTech), copyright © 2024 ShumaTech, https://github.com/shumatech/wiimplay. Further development: HDUUS in collaboration with ChatGPT. GPL-3.0-or-later: https://www.gnu.org/licenses/gpl-3.0.html. This is not an official WiiM/Linkplay product.
+
+## 1.3 Beta 2
+
+Beta 2 uses dk.hduus.homeaudio.beta2 so Beta 1 can remain installed with its data.
+Use the output selector to choose a discovered WiiM or add a private IPv4 address.
+Select the leader, then Multiroom and the speaker to add. Select a member to leave or the leader to dissolve a group. Firmware support varies.
+Phone media volume changes are sent to the selected player while the controller runs. Remote volume is read separately every three seconds.
+Station artwork belongs to the broadcasters. Sources include picons/picons (default SVGs), Sveriges Radio, myTuner, SomaFM and station websites. Classic FM uses its current Classic Pop identity.

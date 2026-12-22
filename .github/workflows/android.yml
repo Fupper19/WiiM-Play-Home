@@ -25,6 +25,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Test addresses and group commands
+        working-directory: android
+        run: |
+          javac -d /tmp/tests app/src/main/java/dk/hduus/homeaudio/Room.java RoomTest.java
+          java -ea -cp /tmp/tests dk.hduus.homeaudio.RoomTest
       - name: Build debug APK
         working-directory: android
         run: gradle --no-daemon :app:assembleDebug
@@ -32,9 +37,34 @@ jobs:
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify android/app/build/outputs/apk/debug/app-debug.apk
       - name: Name APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk Home-Audio-Player-Android-1.3-beta1.apk
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk Home-Audio-Player-Android-1.3-beta2.apk
       - uses: actions/upload-artifact@v4
         with:
           name: Home-Audio-Player-Android
-          path: Home-Audio-Player-Android-1.3-beta1.apk
+          path: Home-Audio-Player-Android-1.3-beta2.apk
           if-no-files-found: error
+  publish:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Home-Audio-Player-Android
+      - name: Preserve original Beta 1
+        uses: actions/download-artifact@v4
+        with:
+          name: Home-Audio-Player-Android
+          github-token: ${{ github.token }}
+          run-id: 51058312883
+      - name: Publish verified APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for f in *.apk; do "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$f"; done
+          sha256sum *.apk > SHA256SUMS
+          gh release create android-1.3-beta2 --target "$GITHUB_SHA" --prerelease --title "Home Audio Player · Android 1.3 Beta 2" --notes "WiiM-discovery, multirum, dansk, engelsk og tysk, automatisk/lyst/mørkt tema samt stationslogoer. Beta 2 kan installeres ved siden af Beta 1. Separate indstillinger. Debug-signerede APK'er. Fysisk WiiM-test udestår. Beta 1 er den oprindelige reserve fra build 51058312883." *.apk SHA256SUMS

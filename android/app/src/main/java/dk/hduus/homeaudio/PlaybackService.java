@@ -95,7 +95,9 @@ public class PlaybackService extends Service {
       if(token!=generation)return;
       if(state.equals("stop")&&started){
        boolean ended=stream.downloaded&&(duration<=0||at<=0||at+2500>=duration);
-       if(ended&&(deadline==0||SystemClock.elapsedRealtime()<deadline)&&advance())playOn(a,scheme,queue,index,repeat,shuffle);
+       long timer=getSharedPreferences("audio_settings",0).getLong("sleep:"+a,0);
+       boolean expired=timer>0&&Math.abs(System.currentTimeMillis()-timer)<12000;
+       if(ended&&!expired&&advance())playOn(a,scheme,queue,index,repeat,shuffle);
        else{status=tr("Stoppet","Stopped","Gestoppt");finish();}
        return;
       }

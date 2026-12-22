@@ -30,3 +30,25 @@ The phone serves only the current track to the selected player over local HTTP.
 Keep both on the same trusted LAN. File format support depends on the receiver.
 Stop sharing with Stop or by selecting another output. The foreground playback service handles track changes.
 Home offers phone EQ curves and manual controls, or WiiM firmware presets for the selected output.
+
+## 1.3 Beta 5
+
+The last selected WiiM is checked again on launch. UUID matching allows a changed IP on discovery.
+Choosing phone playback clears that preference. An active playback service takes priority.
+Home shows station metadata supplied by Media3 or WiiM, favorite stations, file seeking,
+a queue shortcut and room controls. Select the group leader to open Rooms. The group slider sets
+all reachable members to the same percentage. A separate volume slider controls each member.
+Sleep timer offers 15, 30, 45, 60 and 90 minutes. A WiiM timer runs on that device.
+Music library requests audio access on first use and reads Android MediaStore on subsequent starts.
+The system file picker remains available without broad audio access. Use arrows to reorder the queue.
+Update checks query public GitHub release metadata on launch at most once per day after a successful check.
+The user chooses whether to open the release. No APK is installed automatically.
+Beta 5 uses its own Android application ID and debug signature. Beta 4 can stay installed.
+
+### Device checks still needed
+
+1. Reopen after changing WiiM address, then choose phone and reopen again.
+2. Compare radio artist/title on an ICY stream and a station without metadata.
+3. Grant and deny library access. Reorder tracks around the playing item and seek on phone and WiiM.
+4. Test room and group sliders at low volume. Verify sleep while the screen is locked.
+5. Check favorites and the manual update action in Danish, English and German.

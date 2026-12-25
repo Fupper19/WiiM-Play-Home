@@ -1,0 +1,38 @@
+name: Home Audio Player - Apple TV
+on:
+  push:
+    branches: [tvos-beta, main]
+    paths: ['tvos/**', '.github/workflows/tvos.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate tvOS project
+        working-directory: tvos
+        run: xcodegen generate
+      - name: Compile Apple TV app (unsigned)
+        working-directory: tvos
+        run: |
+          xcodebuild -project HomeAudioPlayerTV.xcodeproj -scheme HomeAudioPlayerTV -configuration Release -sdk appletvos -destination 'generic/platform=tvOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Package unsigned IPA
+        working-directory: tvos
+        run: |
+          mkdir -p dist/Payload
+          cp -R build/Build/Products/Release-appletvos/HomeAudioPlayerTV.app dist/Payload/
+          cd dist
+          zip -qr Home-Audio-Player-tvOS-1.0-beta-unsigned.ipa Payload
+          shasum -a 256 Home-Audio-Player-tvOS-1.0-beta-unsigned.ipa > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Home-Audio-Player-tvOS-1.0-beta-unsigned
+          path: |
+            tvos/dist/*.ipa
+            tvos/dist/SHA256SUMS
+          if-no-files-found: error

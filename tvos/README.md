@@ -1,0 +1,20 @@
+# Home Audio Player for Apple TV · 1.0 Beta
+
+Native SwiftUI tvOS app, minimum tvOS 17. Made for Siri Remote.
+Independent unofficial WiiM controller. GPL-3.0-or-later.
+Original WiiM Play: Scott Shumate (ShumaTech). Further development HDUUS with ChatGPT.
+
+## Funktioner
+- Lokal radio på Apple TV via AVPlayer, eller afspilning direkte på WiiM.
+- Genbruger Android-udgavens radioliste og tilgængelige radiologoer.
+- SSDP-søgning efter medieafspillere; manuel lokal IPv4-adresse som alternativ.
+- Afspil/pause, stop, WiiM-lydstyrke, favoritter og status.
+- Dansk brugerflade. Ingen konto, telemetri eller cloudserver.
+
+Beta: endnu ikke afprøvet på et fysisk Apple TV eller WiiM. Multirum, EQ, musikbibliotek og flere sprog er ikke implementeret i denne udgave. Søgning afhænger af netværket. Første HTTPS-forbindelse til den valgte lokale IP accepterer og gemmer enhedens certifikat; senere certifikatændringer afvises på samme port. HTTP kan bruges som alternativ af hensyn til ældre lokal WiiM-firmware og er ikke krypteret. Brug kun på et betroet lokalnetværk.
+
+## Byg
+GitHub Actions bygger på macOS og pakker en **usigneret** tvOS-IPA som artifact. Den kan ikke installeres direkte.
+På Mac: installer Xcode med tvOS SDK og XcodeGen (brew install xcodegen). Kør fra tvos-mappen: xcodegen generate. Åbn HomeAudioPlayerTV.xcodeproj i Xcode.
+Vælg Signing & Capabilities, dit Apple-team og et unikt bundle-ID om nødvendigt. Par dit Apple TV med Xcode (på samme netværk), vælg det som destination, og vælg Run. Alternativt kan et korrekt signeret arkiv distribueres gennem TestFlight eller til registrerede enheder.
+Se https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices og https://developer.apple.com/documentation/xcode/distributing-apps-to-your-development-devices.

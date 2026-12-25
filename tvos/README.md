@@ -1,8 +1,12 @@
-# Home Audio Player for Apple TV · 1.1 Beta
+# Home Audio Player for Apple TV · 1.1.1 Beta
 
 Native SwiftUI tvOS app, minimum tvOS 17. Made for Siri Remote.
 Independent unofficial WiiM controller. GPL-3.0-or-later.
 Original WiiM Play: Scott Shumate (ShumaTech). Further development HDUUS with ChatGPT.
+
+## Nyt i 1.1.1
+- Apple TV-hjemmeskærmsikon og Top Shelf, genereret fra det originale Linux-logo. Appikonet kompileres som tvOS-lag.
+- Ved lokal bygning: kør først `python3 -m pip install Pillow` i et virtuelt miljø og derefter `python3 scripts/generate_brand_assets.py` fra tvos-mappen, før `xcodegen generate`.
 
 ## Nyt i 1.1
 - Brugerflade inspireret af Linux 0.13.1: samme logo, mørke paneler, mint, venstremenu, nu-afspilles, dansk radio og enhedsstatus.

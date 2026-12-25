@@ -403,7 +403,7 @@ private struct HomeView: View {
             HStack {
                 Text("Videreudviklet af HDUUS i samarbejde med ChatGPT").foregroundStyle(muted)
                 Spacer()
-                Text("tvOS 1.1 Beta").foregroundStyle(muted)
+                Text("tvOS 1.1.1 Beta").foregroundStyle(muted)
             }.font(.caption2)
         }.padding(42)
         .background(background.ignoresSafeArea())
@@ -452,7 +452,7 @@ private struct HomeView: View {
             }
             Spacer()
             Text("UOFFICIEL APPLE TV-APP").font(.caption2).foregroundStyle(muted)
-            Text("Version 1.1 Beta").font(.caption2).foregroundStyle(muted)
+            Text("Version 1.1.1 Beta").font(.caption2).foregroundStyle(muted)
         }.padding(16).frame(width: 300).frame(maxHeight: .infinity)
             .background(side, in: RoundedRectangle(cornerRadius: 14))
     }

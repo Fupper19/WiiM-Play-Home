@@ -339,7 +339,7 @@ private struct Station: Identifiable {
 @main struct HomeAudioPlayerTV: App {
     var body: some Scene { WindowGroup { HomeView() } }
 }
-private let background = Color(red: 9/255, green: 13/255, blue: 15/255)
+private let appBackground = Color(red: 9/255, green: 13/255, blue: 15/255)
 private let panel = Color(red: 21/255, green: 32/255, blue: 34/255)
 private let side = Color(red: 16/255, green: 23/255, blue: 25/255)
 private let accent = Color(red: 70/255, green: 214/255, blue: 173/255)
@@ -406,7 +406,7 @@ private struct HomeView: View {
                 Text("tvOS 1.1.1 Beta").foregroundStyle(muted)
             }.font(.caption2)
         }.padding(42)
-        .background(background.ignoresSafeArea())
+        .background(appBackground.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .tint(accent)
         .task {

@@ -79,7 +79,71 @@ private func decodeTitle(_ raw: String) -> String {
     }
     return String(data: bytes, encoding: .utf8) ?? raw
 }
-private func discover() -> [String] {
+private struct DiscoveredDevice: Identifiable, Sendable {
+    let ip: String
+    var location: String?
+    var name: String
+    var id: String { ip }
+}
+private final class DeviceDescription: NSObject, XMLParserDelegate {
+    var friendlyName = ""
+    var modelName = ""
+    private var field = ""
+    private var value = ""
+    func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String : String] = [:]) {
+        let local = elementName.split(separator: ":").last.map(String.init) ?? elementName
+        if local == "friendlyName" || local == "modelName" { field = local; value = "" }
+    }
+    func parser(_ parser: XMLParser, foundCharacters string: String) {
+        if !field.isEmpty && value.count < 512 { value += string }
+    }
+    func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
+        let local = elementName.split(separator: ":").last.map(String.init) ?? elementName
+        guard !field.isEmpty, local == field else { return }
+        let name = String(value.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
+        if field == "friendlyName", friendlyName.isEmpty { friendlyName = name }
+        if field == "modelName", modelName.isEmpty { modelName = name }
+        field = ""; value = ""
+    }
+}
+private func resolveName(_ device: DiscoveredDevice) async -> DiscoveredDevice {
+    var result = device
+    // Prefer the device's UPnP name. Only contact the local IP that sent SSDP.
+    if let location = device.location, let url = URL(string: location),
+       url.host == device.ip, localIP(device.ip), let scheme = url.scheme?.lowercased(),
+       ["http", "https"].contains(scheme), url.user == nil, url.password == nil {
+        let endpoint = Endpoint(ip: device.ip, scheme: scheme, port: url.port)
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 2; config.timeoutIntervalForResource = 3
+        config.connectionProxyDictionary = [:]
+        let session = URLSession(configuration: config, delegate: LocalTrust(endpoint, pairing: false), delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        if let (data, response) = try? await session.data(from: url),
+           let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), data.count <= 131072 {
+            let description = DeviceDescription()
+            let parser = XMLParser(data: data)
+            parser.shouldResolveExternalEntities = false
+            parser.delegate = description
+            if parser.parse() {
+                result.name = description.friendlyName.isEmpty ? description.modelName : description.friendlyName
+                if !result.name.isEmpty { return result }
+            }
+        }
+    }
+    // Try the status API without enrolling new TLS certificates during discovery.
+    for endpoint in [Endpoint(ip: device.ip, scheme: "https", port: nil),
+                     Endpoint(ip: device.ip, scheme: "http", port: nil),
+                     Endpoint(ip: device.ip, scheme: "https", port: 4443)] {
+        for cmd in ["getStatusEx", "getStatus"] {
+            guard let reply = try? await command(endpoint, cmd) else { break }
+            let j = json(reply)
+            let name = ["DeviceName", "deviceName", "name"].map { str(j, $0).trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty }
+            if let name = name { result.name = String(name.prefix(100)); return result }
+        }
+    }
+    return result
+}
+private func discover() -> [DiscoveredDevice] {
     let fd = Darwin.socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
     guard fd >= 0 else { return [] }
     defer { Darwin.close(fd) }
@@ -95,7 +159,7 @@ private func discover() -> [String] {
             p.withMemoryRebound(to: sockaddr.self, capacity: 1) { sendto(fd, bytes.baseAddress, bytes.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
         }
     }
-    var found = Set<String>()
+    var found: [String: DiscoveredDevice] = [:]
     let deadline = Date().addingTimeInterval(4)
     while Date() < deadline {
         var sender = sockaddr_in()
@@ -107,14 +171,23 @@ private func discover() -> [String] {
             }
         }
         guard count > 0 else { continue }
-        let response = String(decoding: buffer.prefix(count), as: UTF8.self).lowercased()
+        let raw = String(decoding: buffer.prefix(count), as: UTF8.self)
+        let response = raw.lowercased()
         guard response.hasPrefix("http/1."), response.contains("mediarenderer") || response.contains("wiim") || response.contains("linkplay") else { continue }
         var host = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
         _ = inet_ntop(AF_INET, &sender.sin_addr, &host, socklen_t(INET_ADDRSTRLEN))
         let ip = String(cString: host)
-        if localIP(ip) { found.insert(ip) }
+        if localIP(ip) {
+            let location = raw.components(separatedBy: "\r\n").compactMap { line -> String? in
+                guard let colon = line.firstIndex(of: ":"), line[..<colon].lowercased() == "location" else { return nil }
+                return String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            }.first
+            if found[ip] == nil || found[ip]?.location == nil {
+                found[ip] = DiscoveredDevice(ip: ip, location: location, name: "")
+            }
+        }
     }
-    return found.sorted()
+    return found.values.sorted { $0.ip < $1.ip }
 }
 private struct Station: Identifiable {
     let name: String; let url: URL
@@ -136,7 +209,7 @@ private struct Station: Identifiable {
 @MainActor private final class Player: ObservableObject {
     @Published var output = "Apple TV"
     @Published var ip = UserDefaults.standard.string(forKey: "wiim.lastIP") ?? ""
-    @Published var candidates: [String] = []
+    @Published var candidates: [DiscoveredDevice] = []
     @Published var status = "Vælg en radiostation eller find din WiiM"
     @Published var title = "Home Audio Player"
     @Published var volume = 0
@@ -151,8 +224,23 @@ private struct Station: Identifiable {
         guard !scanning else { return }; scanning = true; status = "Søger på lokalnettet …"
         Task {
             let result = await Task.detached(priority: .userInitiated) { discover() }.value
-            candidates = result; scanning = false
-            status = result.isEmpty ? "Ingen enheder fundet. Indtast WiiM's IP-adresse manuelt." : "Vælg en enhed for at oprette forbindelse."
+            candidates = result
+            status = result.isEmpty ? "Ingen enheder fundet. Indtast WiiM's IP-adresse manuelt." : "Henter enhedsnavne …"
+            // Resolve in small batches; show IPs immediately while names arrive.
+            for start in stride(from: 0, to: result.count, by: 6) {
+                let batch = Array(result[start..<min(start + 6, result.count)])
+                await withTaskGroup(of: DiscoveredDevice.self) { group in
+                    for device in batch { group.addTask { await resolveName(device) } }
+                    for await device in group {
+                        if let index = candidates.firstIndex(where: { $0.ip == device.ip }),
+                           candidates[index].name.isEmpty {
+                            candidates[index] = device
+                        }
+                    }
+                }
+            }
+            scanning = false
+            if !busy && endpoint == nil && !result.isEmpty { status = "Vælg en enhed for at oprette forbindelse." }
         }
     }
     func connect(_ address: String) {
@@ -165,13 +253,17 @@ private struct Station: Identifiable {
                 for cmd in ["getStatusEx", "getStatus"] {
                     guard let reply = try? await command(e, cmd, pairing: true) else { break }
                     let j = json(reply)
-                    let name = str(j, "DeviceName").isEmpty ? str(j, "deviceName") : str(j, "DeviceName")
+                    let name = ["DeviceName", "deviceName", "name"].map { str(j, $0).trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty } ?? ""
                     let model = (["project","project_build_name","brand","hardware"].map { str(j,$0) }.joined(separator:" ") + " " + name).lowercased()
                     let id = str(j,"uuid") + str(j,"UUID")
                     let compatible = (model.contains("wiim") || model.contains("linkplay") || model.contains("muzo")) && (!id.isEmpty || j["firmware"] != nil || j["project"] != nil)
                     guard compatible || (!id.isEmpty && j["firmware"] != nil && !name.isEmpty && j["project"] != nil) else { continue }
                     av?.pause(); av = nil; current = nil; endpoint = e; ip = address
-                    output = name.isEmpty ? "WiiM \(address)" : name
+                    let discoveredName = candidates.first(where: { $0.ip == address })?.name ?? ""
+                    output = !name.isEmpty ? name : (!discoveredName.isEmpty ? discoveredName : "WiiM \(address)")
+                    if let index = candidates.firstIndex(where: { $0.ip == address }) {
+                        candidates[index].name = output
+                    }
                     UserDefaults.standard.set(address, forKey: "wiim.lastIP")
                     status = "Forbundet"; title = output
                     return
@@ -266,7 +358,16 @@ private struct HomeView: View {
             }
             if !player.candidates.isEmpty {
                 ScrollView(.horizontal) {
-                    HStack { ForEach(player.candidates, id: \.self) { ip in Button(ip) { player.connect(ip) }.disabled(player.busy) } }
+                    HStack(spacing: 24) {
+                        ForEach(player.candidates) { device in
+                            Button { player.connect(device.ip) } label: {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(device.name.isEmpty ? "Medieafspiller" : device.name).font(.headline)
+                                    Text(device.ip).font(.caption).foregroundStyle(.secondary)
+                                }.padding(8)
+                            }.disabled(player.busy)
+                        }
+                    }.padding(12)
                 }
             }
             HStack(spacing: 22) {
@@ -302,7 +403,7 @@ private struct HomeView: View {
                     }
                 }.padding(12)
             }
-            Text("Udviklet af HDUUS i samarbejde med ChatGPT · tvOS 1.0 Beta").font(.caption2).foregroundStyle(.secondary)
+            Text("Udviklet af HDUUS i samarbejde med ChatGPT · tvOS 1.0.1 Beta").font(.caption2).foregroundStyle(.secondary)
         }.padding(45)
         .task {
             while !Task.isCancelled {

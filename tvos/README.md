@@ -1,8 +1,12 @@
-# Home Audio Player for Apple TV · 1.0 Beta
+# Home Audio Player for Apple TV · 1.0.1 Beta
 
 Native SwiftUI tvOS app, minimum tvOS 17. Made for Siri Remote.
 Independent unofficial WiiM controller. GPL-3.0-or-later.
 Original WiiM Play: Scott Shumate (ShumaTech). Further development HDUUS with ChatGPT.
+
+## Nyt i 1.0.1
+- Enhedslisten viser WiiM/UPnP-navn over IP-adressen, når enheden oplyser navnet. IP vises stadig som reserve.
+- Ingen ændring af Android- eller Linux-udgaverne.
 
 ## Funktioner
 - Lokal radio på Apple TV via AVPlayer, eller afspilning direkte på WiiM.

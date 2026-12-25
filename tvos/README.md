@@ -1,8 +1,16 @@
-# Home Audio Player for Apple TV · 1.1.1 Beta
+# Home Audio Player for Apple TV · 1.2 Beta
 
 Native SwiftUI tvOS app, minimum tvOS 17. Made for Siri Remote.
 Independent unofficial WiiM controller. GPL-3.0-or-later.
 Original WiiM Play: Scott Shumate (ShumaTech). Further development HDUUS with ChatGPT.
+
+## Nyt i 1.2
+- Gentagne SSDP-søgninger, Bonjour (AirPlay, RAOP, Linkplay, WiiM), husket IP og automatisk genforbindelse efter valg.
+- Dansk, engelsk og tysk for centrale menuer; enkelte dynamiske fejltekster er fortsat på dansk.
+- Mørkt/lyst/automatisk tema, seks accentfarver, fuldskærm og dekorativ visualisering (ikke målt lyd).
+- EQ-profiler fra WiiM, mute, timer, multirum med tilføjelse, opløsning og individuel lydstyrke. Afhænger af firmware og kræver enhedstest.
+- Radio Browser-søgning, egne links og favoritter. Søgning kontakter Radio Browser.
+- Androids lokale filbibliotek, kø/afspilningslister, egentlig lydmåling, avanceret EQ og fuld funktionsparitet er endnu ikke portet.
 
 ## Nyt i 1.1.1
 - Apple TV-hjemmeskærmsikon og Top Shelf, genereret fra det originale Linux-logo. Appikonet kompileres som tvOS-lag.

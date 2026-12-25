@@ -1,11 +1,11 @@
 name: Home Audio Player - Apple TV
 on:
   push:
-    branches: [tvos-beta, main]
+    branches: [tvos-beta]
     paths: ['tvos/**', '.github/workflows/tvos.yml']
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: macos-15
@@ -36,3 +36,14 @@ jobs:
             tvos/dist/*.ipa
             tvos/dist/SHA256SUMS
           if-no-files-found: error
+      - name: Publish Apple TV beta as direct IPA download
+        if: github.ref == 'refs/heads/tvos-beta'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=tvos-1.0-beta
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" tvos/dist/*.ipa tvos/dist/SHA256SUMS --clobber
+          else
+            gh release create "$tag" tvos/dist/*.ipa tvos/dist/SHA256SUMS --target "$GITHUB_SHA" --prerelease --title "Home Audio Player for Apple TV 1.0 Beta" --notes "Unsigned tvOS IPA; requires Apple signing before installation. Not tested on physical Apple TV."
+          fi

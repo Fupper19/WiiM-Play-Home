@@ -27,11 +27,11 @@ jobs:
           mkdir -p dist/Payload
           cp -R build/Build/Products/Release-appletvos/HomeAudioPlayerTV.app dist/Payload/
           cd dist
-          zip -qr Home-Audio-Player-tvOS-1.0.1-beta-unsigned.ipa Payload
-          shasum -a 256 Home-Audio-Player-tvOS-1.0.1-beta-unsigned.ipa > SHA256SUMS
+          zip -qr Home-Audio-Player-tvOS-1.1-beta-unsigned.ipa Payload
+          shasum -a 256 Home-Audio-Player-tvOS-1.1-beta-unsigned.ipa > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: Home-Audio-Player-tvOS-1.0.1-beta-unsigned
+          name: Home-Audio-Player-tvOS-1.1-beta-unsigned
           path: |
             tvos/dist/*.ipa
             tvos/dist/SHA256SUMS
@@ -41,9 +41,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=tvos-1.0.1-beta
+          tag=tvos-1.1-beta
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" tvos/dist/*.ipa tvos/dist/SHA256SUMS --clobber
           else
-            gh release create "$tag" tvos/dist/*.ipa tvos/dist/SHA256SUMS --target "$GITHUB_SHA" --prerelease --title "Home Audio Player for Apple TV 1.0.1 Beta" --notes "Unsigned tvOS IPA; requires Apple signing before installation. Not tested on physical Apple TV."
+            gh release create "$tag" tvos/dist/*.ipa tvos/dist/SHA256SUMS --target "$GITHUB_SHA" --prerelease --title "Home Audio Player for Apple TV 1.1 Beta" --notes "Unsigned tvOS IPA; requires Apple signing before installation. Not tested on physical Apple TV."
           fi

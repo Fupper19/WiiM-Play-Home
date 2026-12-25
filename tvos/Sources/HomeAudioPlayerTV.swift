@@ -220,6 +220,9 @@ private struct Station: Identifiable {
     private var endpoint: Endpoint?
     private var av: AVPlayer?
     private var current: Station?
+    var currentStation: Station? { current }
+    var connected: Bool { endpoint != nil }
+    @Published var artist = ""
     func scan() {
         guard !scanning else { return }; scanning = true; status = "Søger på lokalnettet …"
         Task {
@@ -258,7 +261,7 @@ private struct Station: Identifiable {
                     let id = str(j,"uuid") + str(j,"UUID")
                     let compatible = (model.contains("wiim") || model.contains("linkplay") || model.contains("muzo")) && (!id.isEmpty || j["firmware"] != nil || j["project"] != nil)
                     guard compatible || (!id.isEmpty && j["firmware"] != nil && !name.isEmpty && j["project"] != nil) else { continue }
-                    av?.pause(); av = nil; current = nil; endpoint = e; ip = address
+                    av?.pause(); av = nil; current = nil; artist = ""; endpoint = e; ip = address
                     let discoveredName = candidates.first(where: { $0.ip == address })?.name ?? ""
                     output = !name.isEmpty ? name : (!discoveredName.isEmpty ? discoveredName : "WiiM \(address)")
                     if let index = candidates.firstIndex(where: { $0.ip == address }) {
@@ -274,7 +277,7 @@ private struct Station: Identifiable {
     }
     func useTV() {
         guard !busy else { return }
-        endpoint = nil; current = nil; output = "Apple TV"; status = "Lydudgang: Apple TV"; title = "Home Audio Player"
+        av?.pause(); av = nil; endpoint = nil; current = nil; artist = ""; output = "Apple TV"; status = "Lydudgang: Apple TV"; title = "Home Audio Player"
     }
     func remote(_ cmd: String, station: Station? = nil) {
         guard let e = endpoint, !busy else { return }
@@ -284,7 +287,7 @@ private struct Station: Identifiable {
             do {
                 let r = try await command(e, cmd)
                 guard r.uppercased() == "OK" || str(json(r),"status").uppercased() == "OK" else { status = "WiiM afviste kommandoen"; return }
-                if let station = station { current = station; title = station.name }
+                if let station = station { current = station; artist = ""; title = station.name }
                 status = "Kommando sendt"
             } catch { status = "WiiM svarer ikke" }
         }
@@ -295,7 +298,7 @@ private struct Station: Identifiable {
         av?.pause()
         try? AVAudioSession.sharedInstance().setCategory(.playback)
         try? AVAudioSession.sharedInstance().setActive(true)
-        av = AVPlayer(url: s.url); av?.play(); current = s; title = s.name; status = "Starter radio …"
+        av = AVPlayer(url: s.url); av?.play(); current = s; artist = ""; title = s.name; status = "Starter radio …"
     }
     func toggle() {
         if endpoint != nil { remote("setPlayerCmd:onepause"); return }
@@ -315,6 +318,7 @@ private struct Station: Identifiable {
             guard let reply = try? await command(e,"getPlayerStatus"), endpoint == e, !busy else { return }
             let j = json(reply)
             if let v = Int(str(j,"vol")) { volume = max(0,min(100,v)) }
+            artist = decodeTitle(str(j,"Artist"))
             let t = decodeTitle(str(j,"Title"))
             if !t.isEmpty { title = t }
             let state = str(j,"status")
@@ -335,81 +339,269 @@ private struct Station: Identifiable {
 @main struct HomeAudioPlayerTV: App {
     var body: some Scene { WindowGroup { HomeView() } }
 }
+private let background = Color(red: 9/255, green: 13/255, blue: 15/255)
+private let panel = Color(red: 21/255, green: 32/255, blue: 34/255)
+private let side = Color(red: 16/255, green: 23/255, blue: 25/255)
+private let accent = Color(red: 70/255, green: 214/255, blue: 173/255)
+private let muted = Color(red: 159/255, green: 181/255, blue: 181/255)
+private let artwork = Color(red: 16/255, green: 43/255, blue: 43/255)
+
+private struct LinuxPanel: ViewModifier {
+    func body(content: Content) -> some View {
+        content.padding(24).frame(maxWidth: .infinity, alignment: .leading)
+            .background(panel, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(muted.opacity(0.22), lineWidth: 1))
+    }
+}
+private enum Page: String, CaseIterable {
+    case home = "Hjem", radio = "Radio", favorites = "Favoritter", sound = "Lyd", settings = "Indstillinger"
+    var symbol: String {
+        switch self {
+        case .home: return "house"
+        case .radio: return "radio"
+        case .favorites: return "heart"
+        case .sound: return "speaker.wave.2"
+        case .settings: return "gearshape"
+        }
+    }
+}
+private struct StationArt: View {
+    let station: Station?
+    let size: CGFloat
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 12).fill(artwork)
+            if let name = station?.logo, let image = UIImage(named: name) {
+                Image(uiImage: image).resizable().scaledToFit().padding(size * 0.12)
+            } else {
+                Image(systemName: "music.note").font(.system(size: size * 0.4)).foregroundStyle(accent)
+            }
+        }.frame(width: size, height: size)
+    }
+}
 private struct HomeView: View {
     @StateObject private var player = Player()
+    @State private var page: Page = .home
+    @State private var query = ""
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Home Audio Player").font(.largeTitle.bold())
-                    Text("Unofficial controller for WiiM devices").font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                VStack(alignment: .trailing) {
-                    Text(player.output).font(.headline)
-                    Text(player.status).font(.caption).lineLimit(2)
-                }
-            }
-            HStack(spacing: 18) {
-                Button("Find WiiM") { player.scan() }.disabled(player.scanning || player.busy)
-                Button("Apple TV") { player.useTV() }.disabled(player.busy)
-                TextField("WiiM IP-adresse", text: $player.ip).frame(width: 350)
-                Button("Forbind") { player.connect(player.ip.trimmingCharacters(in: .whitespacesAndNewlines)) }.disabled(player.busy)
-            }
-            if !player.candidates.isEmpty {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 24) {
-                        ForEach(player.candidates) { device in
-                            Button { player.connect(device.ip) } label: {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    Text(device.name.isEmpty ? "Medieafspiller" : device.name).font(.headline)
-                                    Text(device.ip).font(.caption).foregroundStyle(.secondary)
-                                }.padding(8)
-                            }.disabled(player.busy)
+            header
+            HStack(alignment: .top, spacing: 24) {
+                sidebar
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 24) {
+                        switch page {
+                        case .home: dashboard
+                        case .radio: radioPage(false)
+                        case .favorites: radioPage(true)
+                        case .sound: soundPage
+                        case .settings: settingsPage
                         }
-                    }.padding(12)
-                }
-            }
-            HStack(spacing: 22) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(player.title).font(.title2.bold()).lineLimit(2)
-                    Text("WiiM lydstyrke: \(player.volume)%").font(.caption)
-                }.frame(maxWidth: 450, alignment: .leading)
-                Button("Afspil / pause") { player.toggle() }.disabled(player.busy)
-                Button("Stop") { player.stop() }.disabled(player.busy)
-                Button("−") { player.changeVolume(-5) }.disabled(player.busy)
-                Button("+") { player.changeVolume(5) }.disabled(player.busy)
-                Button("★") { player.favorite() }
-            }
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(10)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }.frame(maxHeight: .infinity)
             HStack {
-                Text("Internetradio").font(.title3.bold())
+                Text("Videreudviklet af HDUUS i samarbejde med ChatGPT").foregroundStyle(muted)
                 Spacer()
-                Button(player.favoriteOnly ? "Vis alle" : "Vis favoritter") { player.favoriteOnly.toggle() }
-            }
-            ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 20), count: 5), spacing: 20) {
-                    ForEach(Station.all.filter { !player.favoriteOnly || player.favorites.contains($0.name) }) { s in
-                        Button { player.play(s) } label: {
-                            VStack(spacing: 12) {
-                                if let name = s.logo, let image = UIImage(named: name) {
-                                    Image(uiImage: image).resizable().scaledToFit().frame(width: 140, height: 72)
-                                } else {
-                                    Image(systemName: "radio").font(.system(size: 48)).frame(height: 72)
-                                }
-                                Text((player.favorites.contains(s.name) ? "★ " : "") + s.name)
-                                    .font(.caption).lineLimit(2).frame(maxWidth: .infinity)
-                            }.frame(height: 138)
-                        }.disabled(player.busy)
-                    }
-                }.padding(12)
-            }
-            Text("Udviklet af HDUUS i samarbejde med ChatGPT · tvOS 1.0.1 Beta").font(.caption2).foregroundStyle(.secondary)
-        }.padding(45)
+                Text("tvOS 1.1 Beta").foregroundStyle(muted)
+            }.font(.caption2)
+        }.padding(42)
+        .background(background.ignoresSafeArea())
+        .preferredColorScheme(.dark)
+        .tint(accent)
         .task {
+            player.scan()
             while !Task.isCancelled {
                 await player.poll()
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
             }
         }
+    }
+    private var header: some View {
+        HStack(spacing: 20) {
+            if let url = Bundle.main.url(forResource: "wiim_logo", withExtension: "png"),
+               let image = UIImage(contentsOfFile: url.path) {
+                Image(uiImage: image).resizable().scaledToFit().frame(width: 86, height: 86)
+            } else {
+                Image(systemName: "music.note.house.fill").font(.system(size: 60)).foregroundStyle(accent)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Home Audio Player").font(.largeTitle.bold())
+                Text("unofficial controller for wiim devices").font(.caption).foregroundStyle(muted)
+            }
+            Spacer()
+            Button { page = .settings } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(player.output, systemImage: player.connected ? "hifispeaker" : "appletv")
+                        .font(.headline)
+                    Text(player.status).font(.caption).lineLimit(1)
+                }
+            }.buttonStyle(.bordered)
+        }.padding(18).background(side, in: RoundedRectangle(cornerRadius: 14))
+    }
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(Page.allCases, id: \.self) { item in
+                Button { page = item } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: item.symbol).frame(width: 38)
+                        Text(item.rawValue)
+                        Spacer(minLength: 0)
+                    }.font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+                }.buttonStyle(.bordered).tint(page == item ? accent : muted)
+            }
+            Spacer()
+            Text("UOFFICIEL APPLE TV-APP").font(.caption2).foregroundStyle(muted)
+            Text("Version 1.1 Beta").font(.caption2).foregroundStyle(muted)
+        }.padding(16).frame(width: 300).frame(maxHeight: .infinity)
+            .background(side, in: RoundedRectangle(cornerRadius: 14))
+    }
+    private var dashboard: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            nowPlaying
+            HStack(alignment: .top, spacing: 22) {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Label("Dansk radio", systemImage: "radio").font(.title3.bold())
+                        Spacer()
+                        Button("Al radio ›") { page = .radio }.buttonStyle(.bordered)
+                    }
+                    ForEach(["DR P1","DR P3","Radio Soft","NOVA","Radio Als"], id: \.self) { name in
+                        if let station = Station.all.first(where: { $0.name == name }) {
+                            stationRow(station)
+                        }
+                    }
+                }.modifier(LinuxPanel())
+                VStack(alignment: .leading, spacing: 16) {
+                    Label("WiiM-enhed", systemImage: "hifispeaker").font(.title3.bold())
+                    Text(player.output).font(.title2.bold())
+                    Label(player.status, systemImage: player.connected ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(player.connected ? accent : muted).font(.caption)
+                    if player.connected { Text(player.ip).font(.caption).foregroundStyle(muted) }
+                    Button("Vælg enhed / tilføj IP …") { page = .settings }.buttonStyle(.bordered)
+                    Button("Genopfrisk forbindelse") { page = .settings; player.scan() }
+                        .buttonStyle(.bordered).disabled(player.scanning)
+                }.modifier(LinuxPanel()).frame(maxWidth: 500)
+            }
+        }
+    }
+    private var nowPlaying: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                Label("Nu afspilles", systemImage: "waveform").font(.title3.bold())
+                Spacer()
+                Text(player.status).font(.caption).foregroundStyle(accent)
+            }
+            HStack(alignment: .center, spacing: 28) {
+                StationArt(station: player.currentStation, size: 230)
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(player.title).font(.title2.bold()).lineLimit(2)
+                    if !player.artist.isEmpty { Text(player.artist).foregroundStyle(muted).lineLimit(1) }
+                    Text(player.output).font(.caption).foregroundStyle(muted)
+                    HStack(spacing: 14) {
+                        Button { player.remote("setPlayerCmd:prev") } label: { Image(systemName: "backward.end.fill") }
+                            .disabled(!player.connected || player.busy)
+                        Button { player.toggle() } label: {
+                            Image(systemName: "playpause.fill").foregroundStyle(accent)
+                        }.disabled(player.busy)
+                        Button { player.remote("setPlayerCmd:next") } label: { Image(systemName: "forward.end.fill") }
+                            .disabled(!player.connected || player.busy)
+                        Button { player.stop() } label: { Image(systemName: "stop.fill") }.disabled(player.busy)
+                        Button { player.favorite() } label: {
+                            Image(systemName: player.currentStation.map { player.favorites.contains($0.name) } == true ? "heart.fill" : "heart")
+                        }
+                    }.buttonStyle(.bordered)
+                    volumeControls
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }.modifier(LinuxPanel())
+    }
+    private var volumeControls: some View {
+        HStack(spacing: 16) {
+            Button { player.changeVolume(-5) } label: { Image(systemName: "minus") }.buttonStyle(.bordered)
+                .disabled(!player.connected || player.busy)
+            if player.connected {
+                ProgressView(value: Double(player.volume), total: 100).tint(accent)
+                Text("\(player.volume)%").font(.headline).monospacedDigit()
+            } else {
+                Text("Lydstyrke: brug fjernbetjeningen").foregroundStyle(muted).font(.caption)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Button { player.changeVolume(5) } label: { Image(systemName: "plus") }.buttonStyle(.bordered)
+                .disabled(!player.connected || player.busy)
+        }
+    }
+    private func stationRow(_ s: Station) -> some View {
+        HStack(spacing: 12) {
+            Button { player.play(s) } label: {
+                HStack(spacing: 14) {
+                    StationArt(station: s, size: 54)
+                    Text(s.name).font(.caption).lineLimit(1)
+                    Spacer()
+                    Image(systemName: "play.fill").foregroundStyle(accent)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }.buttonStyle(.bordered).disabled(player.busy)
+            Button {
+                if player.favorites.contains(s.name) { player.favorites.remove(s.name) }
+                else { player.favorites.insert(s.name) }
+                UserDefaults.standard.set(player.favorites.sorted(), forKey: "radio.favorites")
+            } label: { Image(systemName: player.favorites.contains(s.name) ? "heart.fill" : "heart") }
+                .buttonStyle(.bordered)
+        }
+    }
+    private func radioPage(_ favorites: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text(favorites ? "Favoritter" : "Radio • Danmark og udlandet").font(.title2.bold())
+            TextField("Søg efter radiostation", text: $query)
+            let stations = Station.all.filter { (!favorites || player.favorites.contains($0.name)) &&
+                (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }
+            Text("\(stations.count) stationer").font(.caption).foregroundStyle(muted)
+            if stations.isEmpty { Text(favorites ? "Ingen favoritter endnu" : "Ingen stationer fundet").foregroundStyle(muted) }
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 18), GridItem(.flexible(), spacing: 18)], spacing: 14) {
+                ForEach(stations) { s in stationRow(s) }
+            }
+        }.modifier(LinuxPanel()).onAppear { query = "" }
+    }
+    private var soundPage: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            Text("Lyd og enhedsindstillinger").font(.title2.bold())
+            Text(player.output).font(.title3)
+            volumeControls
+            HStack {
+                Button("Apple TV") { player.useTV() }.buttonStyle(.bordered).disabled(player.busy)
+                Button("Vælg WiiM") { page = .settings }.buttonStyle(.bordered)
+            }
+        }.modifier(LinuxPanel())
+    }
+    private var settingsPage: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text("Indstillinger • Lydudgang").font(.title2.bold())
+            Text("Vælg en WiiM på dit lokalnetværk, eller afspil på Apple TV.").foregroundStyle(muted)
+            HStack {
+                Button("Find WiiM") { player.scan() }.buttonStyle(.bordered)
+                    .disabled(player.scanning || player.busy)
+                Button("Apple TV") { player.useTV() }.buttonStyle(.bordered).disabled(player.busy)
+            }
+            if player.scanning { ProgressView("Søger efter enheder …") }
+            ForEach(player.candidates) { device in
+                Button { player.connect(device.ip) } label: {
+                    HStack(spacing: 20) {
+                        Image(systemName: "hifispeaker")
+                        VStack(alignment: .leading) {
+                            Text(device.name.isEmpty ? "Medieafspiller" : device.name).font(.headline)
+                            Text(device.ip).font(.caption).foregroundStyle(muted)
+                        }
+                        Spacer()
+                        if player.connected && player.ip == device.ip { Image(systemName: "checkmark.circle.fill").foregroundStyle(accent) }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.buttonStyle(.bordered).disabled(player.busy)
+            }
+            HStack {
+                TextField("WiiM IP-adresse", text: $player.ip)
+                Button("Forbind") { player.connect(player.ip.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                    .buttonStyle(.bordered).disabled(player.busy)
+            }
+            Text(player.status).foregroundStyle(muted)
+        }.modifier(LinuxPanel())
     }
 }

@@ -244,6 +244,65 @@ private struct DirectoryStation: Decodable {
 private func accepted(_ reply: String) -> Bool {
     reply.uppercased() == "OK" || str(json(reply), "status").uppercased() == "OK"
 }
+private struct MusicTrack: Identifiable, Codable, Equatable {
+    var id = UUID()
+    let name: String
+    let url: URL
+}
+private struct MusicList: Identifiable, Codable {
+    var id = UUID()
+    let name: String
+    let tracks: [MusicTrack]
+}
+private struct EQBand: Identifiable, Equatable {
+    let name: String
+    let frequency: Int
+    var value: Double
+    var id: String { name }
+}
+private let eqPlugin = "http://moddevices.com/plugins/caps/Eq10HP"
+private func readBands(_ e: Endpoint) async throws -> (String,[EQBand]) {
+    let j = json(try await command(e,"EQGetLV2BandEx:"+eqPlugin))
+    guard str(j,"status").uppercased() == "OK", str(j,"pluginURI") == eqPlugin,
+          str(j,"channelMode") == "Stereo", !str(j,"source_name").isEmpty,
+          let raw = j["EQBand"] as? [[String:Any]] else { throw URLError(.badServerResponse) }
+    var seen = Set<String>()
+    let allowed = [31,63,125,250,500,1000,2000,4000,8000,16000]
+    let bands = raw.compactMap { row -> EQBand? in
+        let n = str(row,"param_name").lowercased()
+        guard n.hasPrefix("band"), seen.insert(n).inserted, let value = Double(str(row,"value")), value.isFinite, abs(value) <= 12.01 else { return nil }
+        let number = n.dropFirst(4).replacingOccurrences(of:"khz",with:"").replacingOccurrences(of:"hz",with:"")
+        guard let f = Double(number), f.isFinite, f > 0, f <= 16000 else { return nil }
+        let hz = f * (n.hasSuffix("khz") ? 1000 : 1)
+        guard hz <= 16000, allowed.contains(Int(hz)) else { return nil }
+        return EQBand(name:str(row,"param_name"),frequency:Int(hz),value:value)
+    }.sorted { $0.frequency < $1.frequency }
+    guard !bands.isEmpty else { throw URLError(.badServerResponse) }
+    return (str(j,"source_name"),bands)
+}
+private func mediaURL(_ raw:String, relativeTo base:URL? = nil) -> URL? {
+    guard let url = URL(string:raw.trimmingCharacters(in:.whitespacesAndNewlines),relativeTo:base)?.absoluteURL,
+          ["http","https"].contains(url.scheme?.lowercased() ?? ""), let host = url.host, !host.isEmpty,
+          url.user == nil, url.password == nil else { return nil }
+    return url
+}
+private func parseM3U(_ text:String,base:URL) -> [MusicTrack] {
+    var result: [MusicTrack] = []
+    var pending = ""
+    if text.contains("#EXT-X-") { return [MusicTrack(name:base.deletingPathExtension().lastPathComponent,url:base)] }
+    for raw in text.components(separatedBy:.newlines) {
+        let line = raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        if line.hasPrefix("#EXTINF:"), let comma = line.firstIndex(of:",") { pending = String(line[line.index(after:comma)...]); continue }
+        if line.isEmpty || line.hasPrefix("#") { continue }
+        if let url = mediaURL(line,relativeTo:base) {
+            let name = pending.isEmpty ? url.deletingPathExtension().lastPathComponent : pending
+            result.append(MusicTrack(name:String(name.prefix(160)),url:url))
+        }
+        pending = ""
+        if result.count >= 500 { break }
+    }
+    return result
+}
 private struct Station: Identifiable {
     let name: String; let url: URL
     var id: String { name }
@@ -278,6 +337,213 @@ private struct Station: Identifiable {
     var currentStation: Station? { current }
     var connected: Bool { endpoint != nil }
     @Published var artist = ""
+    @Published var cover: UIImage?
+    @Published var bands: [EQBand] = []
+    @Published var library: [MusicTrack] = []
+    @Published var queue: [MusicTrack] = []
+    @Published var playlists: [MusicList] = []
+    @Published var queueIndex: Int?
+    @Published var musicBusy = false
+    @Published var groupLevel = 0
+    @Published var elapsed = 0.0
+    @Published var total = 0.0
+    private var eqSource = ""
+    private var originalBands: [EQBand] = []
+    private var queueTrack: MusicTrack?
+    private var endObserver: NSObjectProtocol?
+    private var lastRemoteState = ""
+    private var lastMeta = Date.distantPast
+    private var lastArtURL = ""
+    private var artTask: Task<Void,Never>?
+    private var failures = 0
+    private var lastRetry = Date.distantPast
+    func start() {
+        let known = UserDefaults.standard.string(forKey:"wiim.lastIP") ?? ""
+        if localIP(known), UserDefaults.standard.bool(forKey:"wiim.autoReconnect") { connect(known) }
+        scan()
+    }
+    private func restoreMusic() {
+        let d = JSONDecoder(), u = UserDefaults.standard
+        library = (u.data(forKey:"music.library").flatMap { try? d.decode([MusicTrack].self,from:$0) }) ?? []
+        queue = (u.data(forKey:"music.queue").flatMap { try? d.decode([MusicTrack].self,from:$0) }) ?? []
+        playlists = (u.data(forKey:"music.playlists").flatMap { try? d.decode([MusicList].self,from:$0) }) ?? []
+    }
+    private func saveMusic() {
+        let e = JSONEncoder(), u = UserDefaults.standard
+        if let data = try? e.encode(library) { u.set(data,forKey:"music.library") }
+        if let data = try? e.encode(queue) { u.set(data,forKey:"music.queue") }
+        if let data = try? e.encode(playlists) { u.set(data,forKey:"music.playlists") }
+    }
+    func addTrack(_ name:String,_ raw:String) {
+        guard let url = mediaURL(raw), library.count < 1500 else { status = "Ugyldigt musiklink"; return }
+        guard !library.contains(where:{$0.url == url}) else { return }
+        let label = name.trimmingCharacters(in:.whitespacesAndNewlines)
+        library.append(MusicTrack(name:label.isEmpty ? url.deletingPathExtension().lastPathComponent : String(label.prefix(160)),url:url)); saveMusic()
+    }
+    func importMusic(_ raw:String) {
+        guard !musicBusy, let url = mediaURL(raw) else { status = "Ugyldigt M3U-link"; return }
+        musicBusy = true
+        Task {
+            defer { musicBusy = false }
+            do {
+                var req = URLRequest(url:url); req.timeoutInterval = 12
+                let (data,response) = try await URLSession.shared.data(for:req)
+                guard let http = response as? HTTPURLResponse,(200..<300).contains(http.statusCode), data.count < 1_000_000, let text = String(data:data,encoding:.utf8) else { throw URLError(.badServerResponse) }
+                let tracks = parseM3U(text,base:response.url ?? url)
+                guard !tracks.isEmpty else { throw URLError(.cannotParseResponse) }
+                var existing = Set(library.map(\.url))
+                for track in tracks where library.count < 1500 { if existing.insert(track.url).inserted { library.append(track) } }
+                saveMusic(); status = "\(tracks.count) musiklinks hentet"
+            } catch { status = "M3U kunne ikke hentes" }
+        }
+    }
+    func enqueue(_ track:MusicTrack) {
+        guard queue.count < 500 else { return }
+        queue.append(MusicTrack(name:track.name,url:track.url)); saveMusic()
+    }
+    func removeLibrary(_ id:UUID) { library.removeAll{$0.id == id}; saveMusic() }
+    func removeQueue(_ id:UUID) {
+        guard let i = queue.firstIndex(where:{$0.id == id}) else { return }
+        if let playing = queueIndex {
+            if i == playing { queueIndex = nil }
+            else if i < playing { queueIndex = playing - 1 }
+        }
+        queue.remove(at:i); saveMusic()
+    }
+    func moveQueue(_ id:UUID,_ delta:Int) {
+        guard let i = queue.firstIndex(where:{$0.id == id}),queue.indices.contains(i+delta) else { return }
+        let active = queueIndex.flatMap { queue.indices.contains($0) ? queue[$0].id : nil }
+        queue.swapAt(i,i+delta); queueIndex = active.flatMap { id in queue.firstIndex(where:{$0.id == id}) }; saveMusic()
+    }
+    func savePlaylist(_ raw:String) {
+        let name = raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !name.isEmpty,!queue.isEmpty,playlists.count < 50 else { return }
+        playlists.append(MusicList(name:String(name.prefix(80)),tracks:queue)); saveMusic()
+    }
+    func loadPlaylist(_ list:MusicList) { queueIndex = nil; queue = list.tracks; saveMusic() }
+    func deletePlaylist(_ id:UUID) { playlists.removeAll{$0.id == id}; saveMusic() }
+    func clearQueue() { queueIndex = nil; queue = []; saveMusic() }
+    private func resetCover() { artTask?.cancel(); artTask = nil; cover = nil; lastArtURL = ""; lastMeta = .distantPast; elapsed = 0; total = 0 }
+    private func clearTrack() {
+        if let observer = endObserver { NotificationCenter.default.removeObserver(observer); endObserver = nil }
+        queueTrack = nil; queueIndex = nil; lastRemoteState = ""; resetCover()
+    }
+    func playMusic(_ track:MusicTrack,index:Int? = nil) {
+        guard !busy else { return }
+        clearTrack()
+        if let e = endpoint {
+            busy = true
+            Task {
+                defer { busy = false }
+                do {
+                    guard accepted(try await command(e,"setPlayerCmd:play:"+track.url.absoluteString)) else { throw URLError(.badServerResponse) }
+                    current = nil; queueTrack = track; queueIndex = index; title = track.name; artist = ""; status = "Starter musik …"
+                } catch { status = "WiiM afviste musiklinket" }
+            }
+        } else {
+            av?.pause(); current = nil; queueTrack = track; queueIndex = index; title = track.name; artist = ""
+            try? AVAudioSession.sharedInstance().setCategory(.playback)
+            try? AVAudioSession.sharedInstance().setActive(true)
+            let item = AVPlayerItem(url:track.url)
+            av = AVPlayer(playerItem:item)
+            endObserver = NotificationCenter.default.addObserver(forName:.AVPlayerItemDidPlayToEndTime,object:item,queue:.main) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self = self,self.queueTrack?.id == track.id else { return }
+                    self.advance(1)
+                }
+            }
+            av?.play(); status = "Starter musik …"
+            let asset = AVURLAsset(url:track.url)
+            artTask = Task {
+                let info = (try? await asset.load(.commonMetadata)) ?? []
+                for item in info {
+                    if Task.isCancelled || queueTrack?.id != track.id { return }
+                    if item.commonKey == .commonKeyArtwork, let data = try? await item.load(.dataValue), data.count < 5_000_000 { cover = UIImage(data:data) }
+                    if item.commonKey == .commonKeyArtist, let value = try? await item.load(.stringValue) { artist = value }
+                    if item.commonKey == .commonKeyTitle, let value = try? await item.load(.stringValue), !value.isEmpty { title = value }
+                }
+            }
+        }
+    }
+    func advance(_ direction:Int) {
+        guard !busy else { return }
+        if let index = queueIndex {
+            let next = index+direction
+            if queue.indices.contains(next) { playMusic(queue[next],index:next); return }
+            if direction > 0 { queueIndex = nil; queueTrack = nil; status = "Kø afsluttet" }
+        } else if connected && queueTrack == nil { remote(direction > 0 ? "setPlayerCmd:next" : "setPlayerCmd:prev") }
+    }
+    func seek(_ delta:Double) {
+        guard total > 0, !busy else { return }
+        let target = max(0,min(total,elapsed+delta))
+        if connected { remote("setPlayerCmd:seek:\(Int(target))") }
+        else { av?.seek(to:CMTime(seconds:target,preferredTimescale:600)) }
+    }
+    private func updateArtwork(_ url:URL) {
+        guard url.absoluteString != lastArtURL else { return }
+        lastArtURL = url.absoluteString; artTask?.cancel()
+        let token = lastArtURL
+        artTask = Task {
+            var req = URLRequest(url:url); req.timeoutInterval = 8
+            guard let (data,response) = try? await URLSession.shared.data(for:req),
+                  let http = response as? HTTPURLResponse,(200..<300).contains(http.statusCode), data.count < 5_000_000,
+                  !Task.isCancelled,lastArtURL == token else { return }
+            if let img = UIImage(data:data) { cover = img }
+        }
+    }
+    func loadGraphicEQ() {
+        guard let e = endpoint,!busy else { return }; busy = true
+        Task {
+            defer { busy = false }
+            do { let (source,values) = try await readBands(e); eqSource = source; bands = values; originalBands = values }
+            catch { bands = []; originalBands = []; status = "Grafisk EQ understøttes ikke på denne lydkilde" }
+        }
+    }
+    func adjustBand(_ id:String,_ delta:Double) {
+        guard let i = bands.firstIndex(where:{$0.id == id}),!busy else { return }
+        bands[i].value = max(-12,min(12,bands[i].value+delta))
+    }
+    func adjustTone(_ bass:Bool,_ delta:Double) {
+        for b in bands where (bass ? b.frequency <= 125 : b.frequency >= 4000) { adjustBand(b.id,delta) }
+    }
+    func applyGraphicEQ() {
+        guard let e = endpoint,!busy,!bands.isEmpty else { return }
+        let desired = bands, old = originalBands, source = eqSource
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                let (actualSource,actual) = try await readBands(e)
+                guard actualSource == source, actual == old else { throw URLError(.cannotParseResponse) }
+                let changes = desired.filter { band in old.first(where:{$0.id == band.id})?.value != band.value }
+                if changes.isEmpty { return }
+                let payload: [String:Any] = ["pluginURI":eqPlugin,"channelMode":"Stereo","source_name":source,"EQBand":changes.map{["param_name":$0.name,"value":$0.value]}]
+                let data = try JSONSerialization.data(withJSONObject:payload,options:[.withoutEscapingSlashes])
+                guard let text = String(data:data,encoding:.utf8), accepted(try await command(e,"EQSetLV2SourceBand:"+text)) else { throw URLError(.badServerResponse) }
+                let (verifiedSource,verified) = try await readBands(e)
+                guard verifiedSource == source, desired.allSatisfy({d in verified.contains(where:{$0.id == d.id && abs($0.value-d.value)<0.11})}) else { throw URLError(.badServerResponse) }
+                originalBands = verified; bands = verified; status = "Grafisk EQ gemt"
+            } catch { status = "EQ ændring ikke bekræftet. Hent bånd igen."; bands = []; originalBands = [] }
+        }
+    }
+    func groupVolume(_ delta:Int) {
+        guard let e = endpoint,!busy,rooms.count > 1 else { return }
+        let target = max(0,min(100,groupLevel+delta)), members = rooms
+        busy = true
+        Task {
+            defer { busy = false }
+            var failed = 0
+            for member in members {
+                let cmd = member.ip == e.ip ? "setPlayerCmd:vol:\(target)" : "multiroom:SlaveVolume:\(member.ip):\(target)"
+                if let response = try? await command(e,cmd), accepted(response) {
+                    if let i = rooms.firstIndex(where:{$0.ip == member.ip}) { rooms[i].volume = target }
+                    if member.ip == e.ip { volume = target }
+                } else { failed += 1 }
+            }
+            groupLevel = max(0,rooms.map(\.volume).max() ?? target)
+            status = failed == 0 ? "Gruppelydstyrke opdateret" : "\(failed) rum afviste lydstyrken"
+        }
+    }
     @Published var presets: [String] = []
     @Published var rooms: [RoomMember] = []
     @Published var custom: [Station] = []
@@ -290,6 +556,7 @@ private struct Station: Identifiable {
     private var sleepTask: Task<Void,Never>?
     init() {
         let saved = UserDefaults.standard.array(forKey:"radio.custom") as? [[String:String]] ?? []
+        restoreMusic()
         custom = saved.compactMap { row in
             guard let n = row["name"], let u = row["url"], let url = URL(string:u) else { return nil }
             return Station(name:n,url:url)
@@ -323,7 +590,7 @@ private struct Station: Identifiable {
             c.queryItems = [URLQueryItem(name:"name",value:query),URLQueryItem(name:"hidebroken",value:"true"),URLQueryItem(name:"limit",value:"50")]
             do {
                 var request = URLRequest(url:c.url!); request.timeoutInterval = 10
-                request.setValue("HomeAudioPlayer-tvOS/1.2",forHTTPHeaderField:"User-Agent")
+                request.setValue("HomeAudioPlayer-tvOS/1.3",forHTTPHeaderField:"User-Agent")
                 let (data,response) = try await URLSession.shared.data(for:request)
                 guard let http = response as? HTTPURLResponse, http.statusCode == 200, data.count < 2_000_000 else { throw URLError(.badServerResponse) }
                 var seen = Set<String>()
@@ -392,6 +659,7 @@ private struct Station: Identifiable {
                     let n = str(m,"name"); let v = Int(str(m,"volume")) ?? Int(str(m,"vol")) ?? -1
                     return RoomMember(ip:a,name:n.isEmpty ? a : n,volume:v)
                 }
+                groupLevel = max(0,rooms.map(\.volume).max() ?? volume)
             } catch { status = "Multirum kunne ikke hentes" }
         }
     }
@@ -451,7 +719,7 @@ private struct Station: Identifiable {
                     let id = str(j,"uuid") + str(j,"UUID")
                     let compatible = (model.contains("wiim") || model.contains("linkplay") || model.contains("muzo")) && (!id.isEmpty || j["firmware"] != nil || j["project"] != nil)
                     guard compatible || (!id.isEmpty && j["firmware"] != nil && !name.isEmpty && j["project"] != nil) else { continue }
-                    av?.pause(); av = nil; current = nil; artist = ""; endpoint = e; ip = address
+                    if endpoint != e { clearTrack(); av?.pause(); av = nil; current = nil; artist = ""; title = "" }; endpoint = e; ip = address; failures = 0
                     let discoveredName = candidates.first(where: { $0.ip == address })?.name ?? ""
                     output = !name.isEmpty ? name : (!discoveredName.isEmpty ? discoveredName : "WiiM \(address)")
                     if let index = candidates.firstIndex(where: { $0.ip == address }) {
@@ -460,7 +728,7 @@ private struct Station: Identifiable {
                     UserDefaults.standard.set(address, forKey: "wiim.lastIP")
                     UserDefaults.standard.set(output,forKey:"wiim.lastName")
                     UserDefaults.standard.set(true,forKey:"wiim.autoReconnect"); uuid = id; presets = []; rooms = []
-                    status = "Forbundet"; title = output
+                    bands = []; originalBands = []; status = "Forbundet"; if title.isEmpty || current == nil { title = output }
                     return
                 }
             }
@@ -469,7 +737,7 @@ private struct Station: Identifiable {
     }
     func useTV() {
         guard !busy else { return }
-        UserDefaults.standard.set(false,forKey:"wiim.autoReconnect"); sleepTask?.cancel(); timerDeadline = nil
+        clearTrack(); UserDefaults.standard.set(false,forKey:"wiim.autoReconnect"); sleepTask?.cancel(); timerDeadline = nil
         av?.pause(); av = nil; endpoint = nil; current = nil; artist = ""; output = "Apple TV"; status = "Lydudgang: Apple TV"; title = "Home Audio Player"
     }
     func remote(_ cmd: String, station: Station? = nil) {
@@ -489,6 +757,7 @@ private struct Station: Identifiable {
     }
     func play(_ s: Station) {
         guard !busy else { return }
+        clearTrack()
         if endpoint != nil { remote("setPlayerCmd:play:" + s.url.absoluteString, station: s); return }
         av?.pause()
         try? AVAudioSession.sharedInstance().setCategory(.playback)
@@ -501,6 +770,7 @@ private struct Station: Identifiable {
         if av.timeControlStatus == .paused { av.play() } else { av.pause() }
     }
     func stop() {
+        clearTrack()
         if endpoint != nil { remote("setPlayerCmd:stop"); return }
         av?.pause(); av = nil; status = "Stoppet"
     }
@@ -510,7 +780,16 @@ private struct Station: Identifiable {
     }
     func poll() async {
         if let e = endpoint, !busy {
-            guard let reply = try? await command(e,"getPlayerStatus"), endpoint == e, !busy else { return }
+            guard let reply = try? await command(e,"getPlayerStatus"), endpoint == e, !busy else {
+                if endpoint == e && !busy {
+                    failures += 1
+                    if failures >= 3, Date().timeIntervalSince(lastRetry) > 25, UserDefaults.standard.bool(forKey:"wiim.autoReconnect") {
+                        lastRetry = Date(); status = "Genopretter WiiM-forbindelse …"; connect(e.ip)
+                    }
+                }
+                return
+            }
+            failures = 0
             let j = json(reply)
             mutedAudio = str(j,"mute") == "1"
             if let v = Int(str(j,"vol")) { volume = max(0,min(100,v)) }
@@ -518,8 +797,29 @@ private struct Station: Identifiable {
             let t = decodeTitle(str(j,"Title"))
             if !t.isEmpty { title = t }
             let state = str(j,"status")
+            let previousElapsed = elapsed, previousTotal = total
+            elapsed = max(0,(Double(str(j,"curpos")) ?? 0)/1000)
+            total = max(0,(Double(str(j,"totlen")) ?? 0)/1000)
+            if let track = queueTrack, queueIndex != nil, (lastRemoteState == "play" || lastRemoteState == "playing"),
+               state == "stop", previousTotal > 0, previousElapsed >= previousTotal-5 {
+                lastRemoteState = state; if queueTrack?.id == track.id { advance(1) }; return
+            }
+            lastRemoteState = state
+            if Date().timeIntervalSince(lastMeta) > 12 {
+                lastMeta = Date()
+                if let raw = try? await command(e,"getMetaInfo"), endpoint == e, !busy {
+                    let outer = json(raw), meta = outer["metaData"] as? [String:Any] ?? outer
+                    let name = str(meta,"title"), performer = str(meta,"artist")
+                    if !name.isEmpty { title = decodeTitle(name) }; if !performer.isEmpty { artist = decodeTitle(performer) }
+                    for key in ["albumArtURI","albumArtUrl","albumArtURL","artwork","cover","art_url","albumArt"] {
+                        if let url = mediaURL(str(meta,key)), url.scheme == "https" || url.host == e.ip { updateArtwork(url); break }
+                    }
+                }
+            }
             if !state.isEmpty { status = ["play":"Afspiller","playing":"Afspiller","pause":"Pause","stop":"Stoppet"][state] ?? state }
         } else if let av = av {
+            let time = av.currentTime().seconds; elapsed = time.isFinite ? max(0,time) : 0
+            let d = av.currentItem?.duration.seconds ?? 0; total = d.isFinite ? max(0,d) : 0
             if av.currentItem?.status == .failed { status = "Radiostream kunne ikke afspilles" }
             else if av.timeControlStatus == .playing { status = "Afspiller" }
             else if av.timeControlStatus == .paused { status = "Pause" }
@@ -553,12 +853,13 @@ private struct LinuxPanel: ViewModifier {
     }
 }
 private enum Page: String, CaseIterable {
-    case home = "Hjem", radio = "Radio", favorites = "Favoritter", sound = "Lyd", rooms = "Multirum", settings = "Indstillinger"
+    case home = "Hjem", radio = "Radio", favorites = "Favoritter", music = "Musik", sound = "Lyd", rooms = "Multirum", settings = "Indstillinger"
     var symbol: String {
         switch self {
         case .home: return "house"
         case .radio: return "radio"
         case .favorites: return "heart"
+        case .music: return "music.note.list"
         case .sound: return "speaker.wave.2"
         case .rooms: return "speaker.2"
         case .settings: return "gearshape"
@@ -568,10 +869,12 @@ private enum Page: String, CaseIterable {
 private struct StationArt: View {
     let station: Station?
     let size: CGFloat
+    var cover: UIImage? = nil
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 12).fill(artwork)
-            if let name = station?.logo, let image = UIImage(named: name) {
+            if let cover = cover { Image(uiImage:cover).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius:12)) }
+            else if let name = station?.logo, let image = UIImage(named: name) {
                 Image(uiImage: image).resizable().scaledToFit().padding(size * 0.12)
             } else {
                 Image(systemName: "music.note").font(.system(size: size * 0.4)).foregroundStyle(accent)
@@ -586,6 +889,11 @@ private struct HomeView: View {
     @State private var customName = ""
     @State private var customURL = ""
     @State private var showFull = false
+    @State private var trackName = ""
+    @State private var trackURL = ""
+    @State private var m3uURL = ""
+    @State private var playlistName = ""
+    @State private var musicFilter = ""
     @AppStorage("tv.language") private var language = "da"
     @AppStorage("tv.theme") private var theme = "dark"
     @AppStorage("tv.accent") private var accentName = "mint"
@@ -605,6 +913,7 @@ private struct HomeView: View {
                         case .home: dashboard
                         case .radio: radioPage(false)
                         case .favorites: radioPage(true)
+                        case .music: musicPage
                         case .sound: soundPage
                         case .rooms: roomsPage
                         case .settings: settingsPage
@@ -615,14 +924,14 @@ private struct HomeView: View {
             HStack {
                 Text("Videreudviklet af HDUUS i samarbejde med ChatGPT").foregroundStyle(muted)
                 Spacer()
-                Text("tvOS 1.2 Beta").foregroundStyle(muted)
+                Text("tvOS 1.3 Beta").foregroundStyle(muted)
             }.font(.caption2)
         }.padding(42)
         .background(appBackground.ignoresSafeArea())
         .preferredColorScheme(theme == "auto" ? nil : (theme == "light" ? .light : .dark))
         .tint(accent)
         .task {
-            player.scan()
+            player.start()
             while !Task.isCancelled {
                 await player.poll()
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
@@ -664,7 +973,7 @@ private struct HomeView: View {
             }
             Spacer()
             Text("UOFFICIEL APPLE TV-APP").font(.caption2).foregroundStyle(muted)
-            Text("Version 1.2 Beta").font(.caption2).foregroundStyle(muted)
+            Text("Version 1.3 Beta").font(.caption2).foregroundStyle(muted)
         }.padding(16).frame(width: 300).frame(maxHeight: .infinity)
             .background(side, in: RoundedRectangle(cornerRadius: 14))
     }
@@ -705,24 +1014,31 @@ private struct HomeView: View {
                 Text(tr(player.status)).font(.caption).foregroundStyle(accent)
             }
             HStack(alignment: .center, spacing: 28) {
-                Button { showFull = true } label: { StationArt(station: player.currentStation, size: 230) }.buttonStyle(.plain)
+                Button { showFull = true } label: { StationArt(station: player.currentStation, size: 230, cover: player.cover) }.buttonStyle(.plain)
                 VStack(alignment: .leading, spacing: 14) {
                     Text(player.title).font(.title2.bold()).lineLimit(2)
                     if !player.artist.isEmpty { Text(player.artist).foregroundStyle(muted).lineLimit(1) }
                     Text(player.output).font(.caption).foregroundStyle(muted)
                     HStack(spacing: 14) {
-                        Button { player.remote("setPlayerCmd:prev") } label: { Image(systemName: "backward.end.fill") }
-                            .disabled(!player.connected || player.busy)
+                        Button { player.advance(-1) } label: { Image(systemName: "backward.end.fill") }
+                            .disabled((!player.connected && player.queueIndex == nil) || player.busy)
                         Button { player.toggle() } label: {
                             Image(systemName: "playpause.fill").foregroundStyle(accent)
                         }.disabled(player.busy)
-                        Button { player.remote("setPlayerCmd:next") } label: { Image(systemName: "forward.end.fill") }
-                            .disabled(!player.connected || player.busy)
+                        Button { player.advance(1) } label: { Image(systemName: "forward.end.fill") }
+                            .disabled((!player.connected && player.queueIndex == nil) || player.busy)
                         Button { player.stop() } label: { Image(systemName: "stop.fill") }.disabled(player.busy)
                         Button { player.favorite() } label: {
                             Image(systemName: player.currentStation.map { player.favorites.contains($0.name) } == true ? "heart.fill" : "heart")
                         }
                     }.buttonStyle(.bordered)
+                    if player.total > 0 {
+                        HStack {
+                            Button("−15s") { player.seek(-15) }.disabled(player.busy)
+                            ProgressView(value:min(player.elapsed,player.total),total:player.total).tint(accent)
+                            Button("+15s") { player.seek(15) }.disabled(player.busy)
+                        }
+                    }
                     volumeControls
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -730,7 +1046,7 @@ private struct HomeView: View {
         }.modifier(LinuxPanel())
         .fullScreenCover(isPresented:$showFull) {
             VStack(spacing:24) {
-                StationArt(station:player.currentStation,size:360)
+                StationArt(station:player.currentStation,size:360,cover:player.cover)
                 Text(player.title).font(.largeTitle.bold())
                 Text(player.artist).foregroundStyle(muted)
                 if spectrum { spectrumView }
@@ -812,6 +1128,54 @@ private struct HomeView: View {
             }
         }.modifier(LinuxPanel()).onAppear { query = "" }
     }
+    private var musicPage: some View {
+        VStack(alignment:.leading,spacing:20) {
+            Text(tr("Musikbibliotek")).font(.title2.bold())
+            Text(tr("Musik fra din netværksserver via HTTP(S) eller M3U.")).font(.caption).foregroundStyle(muted)
+            TextField(tr("Navn"),text:$trackName)
+            TextField("http://server/music/track.mp3",text:$trackURL)
+            Button(tr("Tilføj musiklink")) { player.addTrack(trackName,trackURL) }
+            TextField("http://server/music/list.m3u",text:$m3uURL)
+            Button(tr("Importér M3U")) { player.importMusic(m3uURL) }.disabled(player.musicBusy)
+            if player.musicBusy { ProgressView() }
+            TextField(tr("Søg i musik"),text:$musicFilter)
+            LazyVStack(alignment:.leading,spacing:10) {
+                ForEach(player.library.filter { musicFilter.isEmpty || $0.name.localizedCaseInsensitiveContains(musicFilter) }) { track in
+                    HStack {
+                        Text(track.name).lineLimit(1); Spacer()
+                        Button { player.playMusic(track) } label: { Image(systemName:"play.fill") }.disabled(player.busy)
+                        Button { player.enqueue(track) } label: { Image(systemName:"text.badge.plus") }
+                        Button { player.removeLibrary(track.id) } label: { Image(systemName:"trash") }
+                    }
+                }
+            }
+            Text(tr("Afspilningskø")).font(.title2.bold())
+            HStack {
+                Button(tr("Afspil kø")) { if let first = player.queue.first { player.playMusic(first,index:0) } }.disabled(player.queue.isEmpty || player.busy)
+                Button(tr("Ryd kø")) { player.clearQueue() }
+            }
+            LazyVStack(alignment:.leading,spacing:10) {
+                ForEach(player.queue) { track in
+                    let index = player.queue.firstIndex(where:{$0.id == track.id}) ?? 0
+                    HStack {
+                        Text(track.name).lineLimit(1).foregroundStyle(player.queueIndex == index ? accent : Color.primary)
+                        Spacer()
+                        Button { player.playMusic(track,index:index) } label: { Image(systemName:"play.fill") }.disabled(player.busy)
+                        Button { player.moveQueue(track.id,-1) } label: { Image(systemName:"arrow.up") }.disabled(index == 0)
+                        Button { player.moveQueue(track.id,1) } label: { Image(systemName:"arrow.down") }.disabled(index == player.queue.count-1)
+                        Button { player.removeQueue(track.id) } label: { Image(systemName:"trash") }
+                    }
+                }
+            }
+            Text(tr("Spillelister")).font(.title2.bold())
+            TextField(tr("Spillelistens navn"),text:$playlistName)
+            Button(tr("Gem kø som spilleliste")) { player.savePlaylist(playlistName) }.disabled(player.queue.isEmpty)
+            ForEach(player.playlists) { list in
+                HStack { Text(list.name); Spacer(); Button(tr("Indlæs")) { player.loadPlaylist(list) }; Button(tr("Fjern")) { player.deletePlaylist(list.id) } }
+            }
+            Text(tr(player.status)).foregroundStyle(muted)
+        }.modifier(LinuxPanel())
+    }
     private var soundPage: some View {
         VStack(alignment: .leading, spacing: 24) {
             Text(tr("Lyd og enhedsindstillinger")).font(.title2.bold())
@@ -825,6 +1189,29 @@ private struct HomeView: View {
             }
             LazyVGrid(columns:[GridItem(.adaptive(minimum:220))]) {
                 ForEach(player.presets,id:\.self) { preset in Button(preset) { player.applyEQ(preset) }.disabled(player.busy) }
+            }
+            Text(tr("Grafisk equalizer")).font(.title3.bold())
+            Button(tr("Hent EQ-bånd")) { player.loadGraphicEQ() }.disabled(!player.connected || player.busy)
+            if !player.bands.isEmpty {
+                HStack {
+                    Button(tr("Bas −")) { player.adjustTone(true,-1) }
+                    Button(tr("Bas +")) { player.adjustTone(true,1) }
+                    Button(tr("Diskant −")) { player.adjustTone(false,-1) }
+                    Button(tr("Diskant +")) { player.adjustTone(false,1) }
+                }.disabled(player.busy)
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:300))],spacing:16) {
+                    ForEach(player.bands) { band in
+                        VStack(spacing:8) {
+                            Text("\(band.frequency) Hz").font(.caption)
+                            Text(String(format:"%+.1f dB",band.value)).monospacedDigit()
+                            HStack {
+                                Button("−") { player.adjustBand(band.id,-1) }
+                                Button("+") { player.adjustBand(band.id,1) }
+                            }
+                        }.disabled(player.busy)
+                    }
+                }
+                Button(tr("Gem EQ")) { player.applyGraphicEQ() }.disabled(player.busy)
             }
             Text("Sleep timer").font(.title3.bold())
             HStack {
@@ -842,6 +1229,14 @@ private struct HomeView: View {
             Text(tr("Multirum")).font(.title2.bold())
             Text(player.output)
             Button(tr("Hent rum")) { player.getRooms() }.disabled(!player.connected || player.busy)
+            if player.rooms.count > 1 {
+                HStack {
+                    Text(tr("Fælles lydstyrke")); Spacer()
+                    Button("−") { player.groupVolume(-5) }.disabled(player.busy)
+                    Text("\(player.groupLevel)%").monospacedDigit()
+                    Button("+") { player.groupVolume(5) }.disabled(player.busy)
+                }
+            }
             ForEach(player.rooms) { room in
                 HStack {
                     Text(room.name); Spacer()

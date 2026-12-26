@@ -861,7 +861,7 @@ private struct Station: Identifiable {
         }
     }
     func loadGraphicEQ() {
-        guard let e = endpoint,!busy else { return }; busy = true
+        guard let e = endpoint,!busy,!loadingSound else { return }; busy = true
         Task {
             defer { busy = false }
             do { let (source,values) = try await readBands(e); eqSource = source; bands = values; originalBands = values }
@@ -914,6 +914,11 @@ private struct Station: Identifiable {
         }
     }
     @Published var presets: [String] = []
+    @Published var soundMessage = ""
+    @Published var roomMessage = ""
+    @Published var deviceDetails = ""
+    @Published var loadingSound = false
+    @Published var loadingRooms = false
     @Published var rooms: [RoomMember] = []
     @Published var custom: [Station] = []
     @Published var directory: [Station] = []
@@ -959,7 +964,7 @@ private struct Station: Identifiable {
             c.queryItems = [URLQueryItem(name:"name",value:query),URLQueryItem(name:"hidebroken",value:"true"),URLQueryItem(name:"limit",value:"50")]
             do {
                 var request = URLRequest(url:c.url!); request.timeoutInterval = 10
-                request.setValue("HomeAudioPlayer-tvOS/1.4",forHTTPHeaderField:"User-Agent")
+                request.setValue("HomeAudioPlayer-tvOS/1.4.1",forHTTPHeaderField:"User-Agent")
                 let (data,response) = try await URLSession.shared.data(for:request)
                 guard let http = response as? HTTPURLResponse, http.statusCode == 200, data.count < 2_000_000 else { throw URLError(.badServerResponse) }
                 var seen = Set<String>()
@@ -989,8 +994,49 @@ private struct Station: Identifiable {
             }
         }
     }
+    private func fetchPresets(_ e:Endpoint) async throws -> [String] {
+        let t = try await command(e,"EQGetList")
+        let data = try JSONSerialization.jsonObject(with:Data(t.utf8))
+        var list = data as? [String] ?? []
+        if let j = data as? [String:Any] {
+            for key in ["EQList","eq_list","list","presets","preset_list"] { if let v = j[key] as? [String] { list = v; break } }
+        }
+        return Array(Set(list.filter{!$0.isEmpty && $0.count < 100})).sorted()
+    }
+    func refreshSound() {
+        guard let e = endpoint else { soundMessage = "Vælg først en WiiM"; return }
+        guard !loadingSound else { return }
+        guard !busy else { soundMessage = "WiiM arbejder. Prøv igen."; return }
+        loadingSound = true; soundMessage = "Henter lyd og enhedsindstillinger …"
+        Task {
+            defer { loadingSound = false }
+            var messages:[String] = []
+            if let raw = try? await command(e,"getStatusEx"),endpoint == e {
+                let j = json(raw)
+                let model = ["model","hardware","project"].map{str(j,$0)}.first{!$0.isEmpty} ?? ""
+                let fw = str(j,"firmware")
+                deviceDetails = [output,e.ip,model,fw.isEmpty ? "" : "Firmware "+fw].filter{!$0.isEmpty}.joined(separator:" · ")
+            }
+            if let raw = try? await command(e,"getPlayerStatus"),endpoint == e {
+                let j = json(raw)
+                if let v = Int(str(j,"vol")) { volume = max(0,min(100,v)) }
+                mutedAudio = str(j,"mute") == "1"
+                messages.append("Lydstyrke hentet")
+            } else { messages.append("Enhedsstatus ikke tilgængelig") }
+            if let options = try? await fetchPresets(e),endpoint == e {
+                presets = options
+                messages.append(options.isEmpty ? "Ingen EQ-profiler" : "\(options.count) EQ-profiler")
+            } else { messages.append("EQ-profiler ikke tilgængelige") }
+            if let (source,values) = try? await readBands(e),endpoint == e {
+                eqSource = source; bands = values; originalBands = values
+                messages.append("\(values.count) EQ-bånd")
+            } else { messages.append("Grafisk EQ ikke tilgængelig") }
+            guard endpoint == e else { return }
+            soundMessage = messages.joined(separator:" · ")
+        }
+    }
     func getEQ() {
-        guard let e = endpoint, !busy else { return }; busy = true
+        guard let e = endpoint, !busy, !loadingSound else { return }; busy = true
         Task {
             defer { busy = false }
             do {
@@ -1017,19 +1063,32 @@ private struct Station: Identifiable {
         }
     }
     func getRooms() {
-        guard let e = endpoint, !busy else { return }; busy = true
+        guard let e = endpoint else { roomMessage = "Vælg først en WiiM"; return }
+        guard !loadingRooms else { return }
+        guard !busy else { roomMessage = "WiiM arbejder. Prøv igen."; return }
+        loadingRooms = true; roomMessage = "Henter rum …"
         Task {
-            defer { busy = false }
-            do {
-                let j = json(try await command(e,"multiroom:getSlaveList"))
-                let list = j["slave_list"] as? [[String:Any]] ?? []
-                rooms = [RoomMember(ip:e.ip,name:output,volume:volume)] + list.compactMap { m in
-                    let a = str(m,"ip"); guard localIP(a), a != e.ip else { return nil }
-                    let n = str(m,"name"); let v = Int(str(m,"volume")) ?? Int(str(m,"vol")) ?? -1
-                    return RoomMember(ip:a,name:n.isEmpty ? a : n,volume:v)
-                }
-                groupLevel = max(0,rooms.map(\.volume).max() ?? volume)
-            } catch { status = "Multirum kunne ikke hentes" }
+            defer { loadingRooms = false }
+            let playerReply = try? await command(e,"getPlayerStatus")
+            let groupReply = try? await command(e,"multiroom:getSlaveList")
+            guard endpoint == e else { return }
+            let actualVolume = playerReply.flatMap{Int(str(json($0),"vol"))}.map{max(0,min(100,$0))} ?? volume
+            volume = actualVolume
+            var result = [RoomMember(ip:e.ip,name:output,volume:actualVolume)]
+            let j = json(groupReply ?? "")
+            let list = j["slave_list"] as? [[String:Any]]
+            var seen = Set([e.ip])
+            for m in list ?? [] {
+                let a = str(m,"ip"); guard localIP(a),seen.insert(a).inserted else { continue }
+                let n = str(m,"name")
+                let v = Int(str(m,"volume")) ?? Int(str(m,"vol")) ?? -1
+                result.append(RoomMember(ip:a,name:n.isEmpty ? a : n,volume:(0...100).contains(v) ? v : -1))
+            }
+            rooms = result
+            groupLevel = max(0,rooms.map(\.volume).max() ?? volume)
+            if let _ = list { roomMessage = result.count == 1 ? "WiiM er tilsluttet. Ingen øvrige rum i gruppen." : "\(result.count) rum fundet" }
+            else if playerReply != nil { roomMessage = "WiiM er tilsluttet. Gruppeoplysninger kunne ikke læses." }
+            else { roomMessage = "WiiM svarer ikke. Prøv at forbinde igen." }
         }
     }
     func roomVolume(_ room:RoomMember,_ delta:Int) {
@@ -1096,7 +1155,7 @@ private struct Station: Identifiable {
                     }
                     UserDefaults.standard.set(address, forKey: "wiim.lastIP")
                     UserDefaults.standard.set(output,forKey:"wiim.lastName")
-                    UserDefaults.standard.set(true,forKey:"wiim.autoReconnect"); uuid = id; presets = []; rooms = []
+                    UserDefaults.standard.set(true,forKey:"wiim.autoReconnect"); uuid = id; presets = []; rooms = []; deviceDetails = ""; soundMessage = ""; roomMessage = ""
                     bands = []; originalBands = []; status = "Forbundet"; if title.isEmpty || current == nil { title = output }
                     return
                 }
@@ -1106,7 +1165,7 @@ private struct Station: Identifiable {
     }
     func useTV() {
         guard !busy else { return }
-        clearTrack(); UserDefaults.standard.set(false,forKey:"wiim.autoReconnect"); sleepTask?.cancel(); timerDeadline = nil
+        clearTrack(); deviceDetails = ""; soundMessage = ""; roomMessage = ""; rooms = []; presets = []; bands = []; UserDefaults.standard.set(false,forKey:"wiim.autoReconnect"); sleepTask?.cancel(); timerDeadline = nil
         av?.pause(); av = nil; endpoint = nil; current = nil; artist = ""; output = "Apple TV"; status = "Lydudgang: Apple TV"; title = "Home Audio Player"
     }
     func remote(_ cmd: String, station: Station? = nil) {
@@ -1253,7 +1312,72 @@ private struct StationArt: View {
         }.frame(width: size, height: size)
     }
 }
+private enum RemoteFocus: Hashable {
+    case menu(Page)
+    case entry
+    case firstAction
+}
 private struct HomeView: View {
+    @FocusState private var remoteFocus: RemoteFocus?
+    @State private var focusRequest = 0
+    @State private var scrollRequest = 0
+    private func enter(_ item:Page) {
+        page = item
+        scrollRequest += 1
+        focusRequest += 1
+        remoteFocus = .entry
+    }
+    private func moveMenu(_ item:Page,_ direction:MoveCommandDirection) {
+        let pages = Page.allCases
+        let i = pages.firstIndex(of:item) ?? 0
+        switch direction {
+        case .right: enter(item)
+        case .up: remoteFocus = .menu(pages[max(0,i-1)])
+        case .down: remoteFocus = .menu(pages[min(pages.count-1,i+1)])
+        default: break
+        }
+    }
+    private var entryTitle:String {
+        switch page {
+        case .home: return "Fuld skærm"
+        case .radio,.favorites: return "Søg efter radiostation"
+        case .music: return "Find musik på lokalnettet"
+        case .sound: return "Hent lyd og enhedsindstillinger"
+        case .rooms: return "Hent rum"
+        case .settings: return "Find WiiM"
+        }
+    }
+    private func entryAction() {
+        switch page {
+        case .home: showFull = true
+        case .radio,.favorites: remoteFocus = .firstAction
+        case .music: network.scan()
+        case .sound:
+            if player.connected { player.refreshSound() } else { enter(.settings) }
+        case .rooms:
+            if player.connected { player.getRooms() } else { enter(.settings) }
+        case .settings: player.scan()
+        }
+    }
+    private var contentHeader: some View {
+        HStack(spacing:18) {
+            Button { entryAction() } label: {
+                Label(tr(entryTitle),systemImage:page.symbol).font(.headline)
+            }.buttonStyle(.bordered).focused($remoteFocus,equals:.entry)
+            .onMoveCommand { direction in
+                switch direction {
+                case .left: remoteFocus = .menu(page)
+                case .down: remoteFocus = .firstAction
+                case .right: remoteFocus = .firstAction
+                default: break
+                }
+            }
+            Spacer()
+            Button { remoteFocus = .menu(page) } label: {
+                Label(tr("Til menu"),systemImage:"arrow.left")
+            }.buttonStyle(.bordered)
+        }
+    }
     @StateObject private var player = Player()
     @StateObject private var network = NetworkMusic()
     @State private var smbHost = ""
@@ -1283,29 +1407,41 @@ private struct HomeView: View {
             header
             HStack(alignment: .top, spacing: 24) {
                 sidebar
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 24) {
-                        switch page {
-                        case .home: dashboard
-                        case .radio: radioPage(false)
-                        case .favorites: radioPage(true)
-                        case .music: musicPage
-                        case .sound: soundPage
-                        case .rooms: roomsPage
-                        case .settings: settingsPage
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(10)
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack(alignment:.leading,spacing:12) {
+                    contentHeader
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 24) {
+                                Color.clear.frame(height:1).id("pageTop")
+                                switch page {
+                                case .home: dashboard
+                                case .radio: radioPage(false)
+                                case .favorites: radioPage(true)
+                                case .music: musicPage
+                                case .sound: soundPage
+                                case .rooms: roomsPage
+                                case .settings: settingsPage
+                                }
+                            }.frame(maxWidth: .infinity, alignment: .leading).padding(10)
+                        }.onChange(of:page) { _,_ in proxy.scrollTo("pageTop",anchor:.top) }
+                        .onChange(of:scrollRequest) { _,_ in proxy.scrollTo("pageTop",anchor:.top) }
+                    }
+                }.frame(maxWidth: .infinity, maxHeight: .infinity).focusSection()
             }.frame(maxHeight: .infinity)
             HStack {
                 Text("Videreudviklet af HDUUS i samarbejde med ChatGPT").foregroundStyle(muted)
                 Spacer()
-                Text("tvOS 1.4 Beta").foregroundStyle(muted)
+                Text("tvOS 1.4.1 Beta").foregroundStyle(muted)
             }.font(.caption2)
         }.padding(42)
         .background(appBackground.ignoresSafeArea())
         .preferredColorScheme(theme == "auto" ? nil : (theme == "light" ? .light : .dark))
         .tint(accent)
+        .task(id:focusRequest) {
+            guard focusRequest > 0 else { return }
+            await Task.yield()
+            if !Task.isCancelled { remoteFocus = .entry }
+        }
         .task {
             player.start()
             while !Task.isCancelled {
@@ -1337,21 +1473,28 @@ private struct HomeView: View {
         }.padding(18).background(side, in: RoundedRectangle(cornerRadius: 14))
     }
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            ForEach(Page.allCases, id: \.self) { item in
-                Button { page = item } label: {
-                    HStack(spacing: 14) {
-                        Image(systemName: item.symbol).frame(width: 38)
-                        Text(tr(item.rawValue))
-                        Spacer(minLength: 0)
-                    }.font(.headline).frame(maxWidth: .infinity, alignment: .leading)
-                }.buttonStyle(.bordered).tint(page == item ? accent : muted)
-            }
-            Spacer()
-            Text("UOFFICIEL APPLE TV-APP").font(.caption2).foregroundStyle(muted)
-            Text("Version 1.4 Beta").font(.caption2).foregroundStyle(muted)
-        }.padding(16).frame(width: 300).frame(maxHeight: .infinity)
-            .background(side, in: RoundedRectangle(cornerRadius: 14))
+        VStack(alignment:.leading,spacing:8) {
+            ScrollView {
+                VStack(alignment:.leading,spacing:6) {
+                    ForEach(Page.allCases,id:\.self) { item in
+                        Button { enter(item) } label: {
+                            HStack(spacing:12) {
+                                Image(systemName:item.symbol).frame(width:30)
+                                Text(tr(item.rawValue)).font(.headline).lineLimit(1)
+                                Spacer(minLength:0)
+                                Image(systemName:"chevron.right").font(.caption2)
+                            }.padding(.horizontal,12).frame(height:60)
+                            .foregroundStyle(remoteFocus == .menu(item) ? Color.black : Color.primary)
+                            .background(remoteFocus == .menu(item) ? accent : page == item ? accent.opacity(0.18) : Color.clear,in:RoundedRectangle(cornerRadius:10))
+                        }.buttonStyle(.plain)
+                        .focused($remoteFocus,equals:.menu(item))
+                        .onMoveCommand { direction in moveMenu(item,direction) }
+                    }
+                }.padding(8)
+            }.focusSection()
+            Text("Version 1.4.1 Beta").font(.caption2).foregroundStyle(muted).padding(.horizontal,8)
+        }.padding(10).frame(width:300).frame(maxHeight:.infinity)
+        .background(side,in:RoundedRectangle(cornerRadius:14))
     }
     private var dashboard: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -1390,7 +1533,7 @@ private struct HomeView: View {
                 Text(tr(player.status)).font(.caption).foregroundStyle(accent)
             }
             HStack(alignment: .center, spacing: 28) {
-                Button { showFull = true } label: { StationArt(station: player.currentStation, size: 230, cover: player.cover) }.buttonStyle(.plain)
+                Button { showFull = true } label: { StationArt(station: player.currentStation, size: 230, cover: player.cover) }.buttonStyle(.plain).focused($remoteFocus,equals:.firstAction)
                 VStack(alignment: .leading, spacing: 14) {
                     Text(player.currentStation?.name ?? player.title).font(.title2.bold()).lineLimit(2)
                     if player.currentStation != nil {
@@ -1483,7 +1626,7 @@ private struct HomeView: View {
     private func radioPage(_ favorites: Bool) -> some View {
         VStack(alignment: .leading, spacing: 18) {
             Text(tr(favorites ? "Favoritter" : "Radio • Danmark og udlandet")).font(.title2.bold())
-            TextField(tr("Søg efter radiostation"), text: $query)
+            TextField(tr("Søg efter radiostation"), text: $query).focused($remoteFocus,equals:.firstAction)
             let stations = player.allStations.filter { (!favorites || player.favorites.contains($0.name)) &&
                 (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }
             Text("\(stations.count) stationer").font(.caption).foregroundStyle(muted)
@@ -1508,7 +1651,7 @@ private struct HomeView: View {
     }
     private var networkPage: some View {
         VStack(alignment:.leading,spacing:16) {
-            Button(tr("Find musik på lokalnettet")) { network.scan() }.disabled(network.busy)
+            Button(tr("Find musik på lokalnettet")) { network.scan() }.focused($remoteFocus,equals:.firstAction)
             if network.busy { ProgressView() }
             Text("DLNA / UPnP").font(.title3.bold())
             ForEach(network.servers) { server in
@@ -1609,6 +1752,11 @@ private struct HomeView: View {
         VStack(alignment: .leading, spacing: 24) {
             Text(tr("Lyd og enhedsindstillinger")).font(.title2.bold())
             Text(player.output).font(.title3)
+            if !player.deviceDetails.isEmpty { Text(player.deviceDetails).font(.caption).foregroundStyle(muted) }
+            if !player.soundMessage.isEmpty { Text(tr(player.soundMessage)).font(.caption).foregroundStyle(muted) }
+            if player.loadingSound { ProgressView() }
+            Button(tr("Vælg WiiM")) { enter(.settings) }.focused($remoteFocus,equals:.firstAction)
+            if !player.connected { Text(tr("Vælg først en WiiM")).foregroundStyle(muted) }
             volumeControls
             Button(tr(player.mutedAudio ? "Slå lyd til" : "Slå lyd fra")) { player.remote("setPlayerCmd:mute:"+(player.mutedAudio ? "0":"1")) }.disabled(!player.connected || player.busy)
             Text("Equalizer").font(.title3.bold())
@@ -1657,7 +1805,12 @@ private struct HomeView: View {
         VStack(alignment:.leading,spacing:20) {
             Text(tr("Multirum")).font(.title2.bold())
             Text(player.output)
-            Button(tr("Hent rum")) { player.getRooms() }.disabled(!player.connected || player.busy)
+            Button(tr("Vælg WiiM")) { enter(.settings) }.focused($remoteFocus,equals:.firstAction)
+            if player.loadingRooms { ProgressView() }
+            if !player.roomMessage.isEmpty { Text(tr(player.roomMessage)).foregroundStyle(muted) }
+            if !player.connected { Text(tr("Vælg først en WiiM")).foregroundStyle(muted) }
+            Button(tr("Find WiiM")) { player.scan() }
+            Button(tr("Hent rum")) { if player.connected { player.getRooms() } else { enter(.settings) } }
             if player.rooms.count > 1 {
                 HStack {
                     Text(tr("Fælles lydstyrke")); Spacer()
@@ -1706,7 +1859,7 @@ private struct HomeView: View {
                 }.buttonStyle(.bordered).disabled(player.busy)
             }
             HStack {
-                TextField(tr("WiiM IP-adresse"), text: $player.ip)
+                TextField(tr("WiiM IP-adresse"), text: $player.ip).focused($remoteFocus,equals:.firstAction)
                 Button(tr("Forbind")) { player.connect(player.ip.trimmingCharacters(in: .whitespacesAndNewlines)) }
                     .buttonStyle(.bordered).disabled(player.busy)
             }

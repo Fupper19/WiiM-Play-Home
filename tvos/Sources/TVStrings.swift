@@ -2,6 +2,15 @@
 import Foundation
 enum TVStrings {
     private static let table: [String:[String]] = [
+        "Fuld skærm": ["Full screen", "Vollbild"],
+        "Til menu": ["Back to menu", "Zum Menü"],
+        "Hent lyd og enhedsindstillinger": ["Load sound and device settings", "Klang und Geräteeinstellungen laden"],
+        "Vælg først en WiiM": ["Select a WiiM first", "Zuerst ein WiiM auswählen"],
+        "Henter rum …": ["Loading rooms …", "Räume werden geladen …"],
+        "WiiM arbejder. Prøv igen.": ["WiiM is busy. Try again.", "WiiM ist beschäftigt. Erneut versuchen."],
+        "WiiM er tilsluttet. Ingen øvrige rum i gruppen.": ["WiiM connected. No other rooms in group.", "WiiM verbunden. Keine weiteren Räume."],
+        "WiiM er tilsluttet. Gruppeoplysninger kunne ikke læses.": ["WiiM connected. Group details unavailable.", "WiiM verbunden. Gruppendaten nicht verfügbar."],
+        "WiiM svarer ikke. Prøv at forbinde igen.": ["WiiM not responding. Reconnect.", "WiiM antwortet nicht. Erneut verbinden."],
         "Venter på sanginformation …": ["Waiting for track information …", "Warte auf Titelinformationen …"],
         "Lydmåling ikke tilgængelig for denne kilde": ["Audio measurement unavailable for this source", "Keine Audiomessung für diese Quelle"],
         "Målt radiostream · kan være forsinket i forhold til WiiM": ["Measured radio stream · may lag behind WiiM", "Gemessener Radiostream · kann gegenüber WiiM verzögert sein"],

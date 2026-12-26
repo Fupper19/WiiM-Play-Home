@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import SwiftUI
 import AVFoundation
+import MediaToolbox
+import AudioToolbox
+import AMSMB2
 import CryptoKit
 import Security
 import Darwin
@@ -143,7 +146,7 @@ private func resolveName(_ device: DiscoveredDevice) async -> DiscoveredDevice {
     }
     return result
 }
-private func discover() -> [DiscoveredDevice] {
+private func discover(mediaServers: Bool = false) -> [DiscoveredDevice] {
     let fd = Darwin.socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
     guard fd >= 0 else { return [] }
     defer { Darwin.close(fd) }
@@ -154,7 +157,7 @@ private func discover() -> [DiscoveredDevice] {
     target.sin_family = sa_family_t(AF_INET); target.sin_port = UInt16(1900).bigEndian
     _ = "239.255.255.250".withCString { inet_pton(AF_INET, $0, &target.sin_addr) }
     func sendQueries() {
-        for type in ["urn:schemas-upnp-org:device:MediaRenderer:1","ssdp:all","urn:schemas-upnp-org:service:AVTransport:1"] {
+        for type in (mediaServers ? ["urn:schemas-upnp-org:device:MediaServer:1","urn:schemas-upnp-org:service:ContentDirectory:1","ssdp:all"] : ["urn:schemas-upnp-org:device:MediaRenderer:1","ssdp:all","urn:schemas-upnp-org:service:AVTransport:1"]) {
     let message = Array("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: \(type)\r\n\r\n".utf8)
     _ = message.withUnsafeBytes { bytes in
         withUnsafePointer(to: &target) { p in
@@ -180,7 +183,7 @@ private func discover() -> [DiscoveredDevice] {
         guard count > 0 else { continue }
         let raw = String(decoding: buffer.prefix(count), as: UTF8.self)
         let response = raw.lowercased()
-        guard response.hasPrefix("http/1."), response.contains("mediarenderer") || response.contains("wiim") || response.contains("linkplay") else { continue }
+        guard response.hasPrefix("http/1."), mediaServers ? (response.contains("mediaserver") || response.contains("contentdirectory")) : (response.contains("mediarenderer") || response.contains("wiim") || response.contains("linkplay")) else { continue }
         var host = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
         _ = inet_ntop(AF_INET, &sender.sin_addr, &host, socklen_t(INET_ADDRSTRLEN))
         let ip = String(cString: host)
@@ -200,9 +203,9 @@ private func discover() -> [DiscoveredDevice] {
     private var browsers: [NetServiceBrowser] = []
     private var services: [NetService] = []
     private var report: ((DiscoveredDevice) -> Void)?
-    func start(_ report: @escaping (DiscoveredDevice) -> Void) {
+    func start(types: [String] = ["_airplay._tcp.", "_raop._tcp.", "_linkplay._tcp.", "_wiim._tcp."], _ report: @escaping (DiscoveredDevice) -> Void) {
         self.report = report
-        for type in ["_airplay._tcp.", "_raop._tcp.", "_linkplay._tcp.", "_wiim._tcp."] {
+        for type in types {
             let b = NetServiceBrowser(); b.delegate = self; browsers.append(b)
             b.searchForServices(ofType: type, inDomain: "local.")
         }
@@ -243,6 +246,247 @@ private struct DirectoryStation: Decodable {
 }
 private func accepted(_ reply: String) -> Bool {
     reply.uppercased() == "OK" || str(json(reply), "status").uppercased() == "OK"
+}
+private struct MediaServer: Identifiable {
+    let name: String
+    let ip: String
+    let control: URL
+    let service: String
+    var id: String { control.absoluteString }
+}
+private struct MediaEntry: Identifiable {
+    let id: String
+    let name: String
+    let folder: Bool
+    var url: URL?
+    var artist = ""
+    var cover: URL?
+}
+private final class XMLFields: NSObject, XMLParserDelegate {
+    var values: [String:String] = [:]
+    private var stack: [String] = []
+    private var text = ""
+    var services: [[String:String]] = []
+    private var currentService: [String:String]?
+    func parser(_ parser:XMLParser,didStartElement elementName:String,namespaceURI:String?,qualifiedName:String?,attributes:[String:String]) {
+        let n = elementName.components(separatedBy:":").last ?? elementName
+        stack.append(n); text = ""
+        if n == "service" { currentService = [:] }
+    }
+    func parser(_ parser:XMLParser,foundCharacters string:String) { if text.count < 2_000_000 { text += string } }
+    func parser(_ parser:XMLParser,didEndElement elementName:String,namespaceURI:String?,qualifiedName:String?) {
+        let n = elementName.components(separatedBy:":").last ?? elementName
+        let v = text.trimmingCharacters(in:.whitespacesAndNewlines)
+        if !v.isEmpty {
+            if currentService != nil { currentService?[n] = v }
+            else if values[n] == nil { values[n] = v }
+        }
+        if n == "service", let service = currentService { services.append(service); currentService = nil }
+        if !stack.isEmpty { stack.removeLast() }; text = ""
+    }
+    func read(_ data:Data) -> Bool { let p = XMLParser(data:data); p.delegate = self; p.shouldResolveExternalEntities = false; return p.parse() }
+}
+private final class DIDLReader: NSObject, XMLParserDelegate {
+    let base: URL
+    var entries: [MediaEntry] = []
+    private var current: MediaEntry?
+    private var klass = ""
+    private var audioResource = false
+    private var text = ""
+    init(base:URL) { self.base = base }
+    func parser(_ parser:XMLParser,didStartElement elementName:String,namespaceURI:String?,qualifiedName:String?,attributes:[String:String]) {
+        let n = elementName.components(separatedBy:":").last ?? elementName
+        text = ""
+        if n == "container" || n == "item" {
+            current = MediaEntry(id:attributes["id"] ?? UUID().uuidString,name:"",folder:n == "container"); klass = ""
+        }
+        if n == "res" { audioResource = (attributes["protocolInfo"] ?? "").lowercased().contains(":audio/") }
+    }
+    func parser(_ parser:XMLParser,foundCharacters string:String) { if text.count < 8192 { text += string } }
+    func parser(_ parser:XMLParser,didEndElement elementName:String,namespaceURI:String?,qualifiedName:String?) {
+        let n = elementName.components(separatedBy:":").last ?? elementName
+        let v = text.trimmingCharacters(in:.whitespacesAndNewlines)
+        if n == "title", let item = current { current = MediaEntry(id:item.id,name:v,folder:item.folder,url:item.url,artist:item.artist,cover:item.cover) }
+        if n == "artist" || n == "creator" { if current?.artist.isEmpty == true { current?.artist = v } }
+        if n == "class" { klass = v }
+        if n == "albumArtURI", let url = mediaURL(v,relativeTo:base), url.host == base.host { current?.cover = url }
+        if n == "res", current?.url == nil, let url = mediaURL(v,relativeTo:base), url.host == base.host,
+           audioResource || ["mp3","m4a","flac","aac","wav","aiff","ogg","opus","alac"].contains(url.pathExtension.lowercased()) { current?.url = url }
+        if n == "item" || n == "container" {
+            if let item = current, item.folder || (item.url != nil && (klass.isEmpty || klass.contains("audioItem"))) { entries.append(item) }
+            current = nil
+        }
+        text = ""
+    }
+    func read(_ value:String) -> Bool { let p = XMLParser(data:Data(value.utf8)); p.delegate = self; p.shouldResolveExternalEntities = false; return p.parse() }
+}
+private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session:URLSession,task:URLSessionTask,willPerformHTTPRedirection response:HTTPURLResponse,newRequest request:URLRequest,completionHandler:@escaping(URLRequest?)->Void) { completionHandler(nil) }
+}
+private func lanRequest(_ req:URLRequest) async throws -> Data {
+    guard let host = req.url?.host, localIP(host) else { throw URLError(.badURL) }
+    let config = URLSessionConfiguration.ephemeral
+    config.timeoutIntervalForRequest = 7; config.timeoutIntervalForResource = 10
+    config.connectionProxyDictionary = [:]
+    let session = URLSession(configuration:config,delegate:NoRedirect(),delegateQueue:nil)
+    defer { session.finishTasksAndInvalidate() }
+    let (data,response) = try await session.data(for:req)
+    guard let http = response as? HTTPURLResponse,(200..<300).contains(http.statusCode), data.count <= 4_000_000 else { throw URLError(.badServerResponse) }
+    return data
+}
+private func serverFrom(_ d:DiscoveredDevice) async -> MediaServer? {
+    guard let location = d.location,let url = mediaURL(location),url.host == d.ip else { return nil }
+    guard let data = try? await lanRequest(URLRequest(url:url)) else { return nil }
+    let fields = XMLFields(); guard fields.read(data) else { return nil }
+    for service in fields.services {
+        let type = service["serviceType"] ?? ""
+        guard type.hasPrefix("urn:schemas-upnp-org:service:ContentDirectory:"), let path = service["controlURL"],
+              let control = mediaURL(path,relativeTo:url),control.host == d.ip else { continue }
+        return MediaServer(name:fields.values["friendlyName"] ?? d.ip,ip:d.ip,control:control,service:type)
+    }
+    return nil
+}
+private func xmlEscape(_ s:String) -> String {
+    s.replacingOccurrences(of:"&",with:"&amp;").replacingOccurrences(of:"<",with:"&lt;").replacingOccurrences(of:">",with:"&gt;").replacingOccurrences(of:"\"",with:"&quot;").replacingOccurrences(of:"'",with:"&apos;")
+}
+private func browseServer(_ server:MediaServer,_ id:String,_ offset:Int) async throws -> ([MediaEntry],Int,Int) {
+    var req = URLRequest(url:server.control)
+    req.httpMethod = "POST"
+    req.setValue("text/xml; charset=utf-8",forHTTPHeaderField:"Content-Type")
+    req.setValue("\""+server.service+"#Browse\"",forHTTPHeaderField:"SOAPACTION")
+    let body = "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:Browse xmlns:u=\""+xmlEscape(server.service)+"\"><ObjectID>"+xmlEscape(id)+"</ObjectID><BrowseFlag>BrowseDirectChildren</BrowseFlag><Filter>*</Filter><StartingIndex>\(offset)</StartingIndex><RequestedCount>150</RequestedCount><SortCriteria></SortCriteria></u:Browse></s:Body></s:Envelope>"
+    req.httpBody = Data(body.utf8)
+    let data = try await lanRequest(req), fields = XMLFields()
+    guard fields.read(data),let value = fields.values["Result"] else { throw URLError(.cannotParseResponse) }
+    let didl = DIDLReader(base:server.control); guard didl.read(value) else { throw URLError(.cannotParseResponse) }
+    let count = max(0,Int(fields.values["NumberReturned"] ?? "") ?? didl.entries.count)
+    let total = max(count,Int(fields.values["TotalMatches"] ?? "") ?? count)
+    return (didl.entries,count,total)
+}
+private struct SMBEntry: Identifiable {
+    let name: String
+    let path: String
+    let folder: Bool
+    let size: Int64
+    var id: String { path }
+}
+@MainActor private final class NetworkMusic: ObservableObject {
+    @Published var servers: [MediaServer] = []
+    @Published var smbHosts: [DiscoveredDevice] = []
+    @Published var entries: [MediaEntry] = []
+    @Published var shares: [String] = []
+    @Published var files: [SMBEntry] = []
+    @Published var busy = false
+    @Published var message = ""
+    @Published var selected: MediaServer?
+    @Published var smbShare = ""
+    @Published var folderName = ""
+    @Published var canLoadMore = false
+    private var folders: [(id:String,name:String)] = []
+    private var offset = 0
+    private var smbFolders: [String] = []
+    private let finder = BonjourFinder()
+    private var smb: SMB2Manager?
+    var smbConnected: Bool { smb != nil }
+    var canBack: Bool { folders.count > 1 || smbFolders.count > 1 }
+    func scan() {
+        guard !busy else { return }; busy = true; message = "Søger efter musikservere …"
+        servers = []; smbHosts = []
+        finder.stop()
+        finder.start(types:["_smb._tcp."]) { [weak self] d in
+            guard let self = self,!self.smbHosts.contains(where:{$0.ip == d.ip}) else { return }
+            self.smbHosts.append(d)
+        }
+        Task {
+            let found = await Task.detached(priority:.userInitiated) { discover(mediaServers:true) }.value
+            await withTaskGroup(of:MediaServer?.self) { group in
+                for d in found.prefix(32) { group.addTask { await serverFrom(d) } }
+                for await server in group { if let server = server, !servers.contains(where:{$0.id == server.id}) { servers.append(server) } }
+            }
+            finder.stop(); busy = false; message = "\(servers.count) DLNA · \(smbHosts.count) SMB"
+        }
+    }
+    func select(_ server:MediaServer) {
+        guard !busy else { return }; smb = nil; smbShare = ""; smbFolders = []; files = []; shares = []
+        selected = server; folders = [("0",server.name)]; loadFolder()
+    }
+    func open(_ item:MediaEntry) { guard item.folder,!busy else { return }; folders.append((item.id,item.name)); loadFolder() }
+    func back() {
+        guard !busy else { return }
+        if selected != nil, folders.count > 1 { folders.removeLast(); loadFolder() }
+        else if smbFolders.count > 1 { smbFolders.removeLast(); loadSMB() }
+    }
+    func loadFolder(append:Bool = false) {
+        guard !busy,let server = selected,let folder = folders.last else { return }
+        busy = true; folderName = folder.name
+        if !append { offset = 0; entries = []; canLoadMore = false }
+        Task {
+            defer { busy = false }
+            do {
+                let (items,count,total) = try await browseServer(server,folder.id,offset)
+                let ids = Set(entries.map(\.id)); entries += items.filter{!ids.contains($0.id)}
+                offset += count; canLoadMore = count > 0 && offset < total
+                message = entries.isEmpty ? "Ingen musik eller mapper" : "\(entries.count) elementer"
+            } catch { message = "Mappen kunne ikke åbnes" }
+        }
+    }
+    func login(_ host:String,_ user:String,_ password:String) {
+        guard !busy else { return }
+        let h = host.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard localIP(h) || h.hasSuffix(".local"), h.range(of:"^[A-Za-z0-9.-]+$",options:.regularExpression) != nil,
+              let url = URL(string:"smb://"+h), let client = SMB2Manager(url:url,credential:URLCredential(user:user.isEmpty ? "guest":user,password:password,persistence:.none)) else { message = "Brug lokal IP eller .local-værtsnavn"; return }
+        client.timeout = 10; busy = true; selected = nil; entries = []; folders = []; smbShare = ""; files = []; shares = []
+        Task {
+            defer { busy = false }
+            do { shares = try await client.listShares().map(\.name); smb = client; message = "\(shares.count) delte mapper" }
+            catch { smb = nil; message = "SMB-forbindelse afvist eller utilgængelig" }
+        }
+    }
+    func selectShare(_ share:String) {
+        guard !busy,let client = smb,!share.isEmpty,!share.contains("/"),!share.contains("\\") else { return }
+        busy = true
+        Task {
+            do {
+                if !smbShare.isEmpty { try? await client.disconnectShare() }
+                try await client.connectShare(name:share); smbShare = share; smbFolders = ["/"]; busy = false; loadSMB()
+            } catch { busy = false; message = "Delt mappe kunne ikke åbnes" }
+        }
+    }
+    func openSMB(_ entry:SMBEntry) { guard entry.folder,!busy else { return }; smbFolders.append(entry.path); loadSMB() }
+    func loadSMB() {
+        guard !busy,let client = smb,let path = smbFolders.last else { return }
+        busy = true; folderName = smbShare+path; files = []
+        Task {
+            defer { busy = false }
+            do {
+                let rows = try await client.contentsOfDirectory(atPath:path)
+                files = rows.compactMap { row -> SMBEntry? in
+                    guard let name = row[.nameKey] as? String,!name.isEmpty,name != ".",name != "..",!name.contains("/"),!name.contains("\\") else { return nil }
+                    let type = row[.fileResourceTypeKey] as? URLFileResourceType
+                    let folder = type == .directory
+                    guard folder || (type == .regular && ["mp3","m4a","flac","aac","wav","aiff","alac","ogg","opus"].contains((name as NSString).pathExtension.lowercased())) else { return nil }
+                    let full = path.hasSuffix("/") ? path+name : path+"/"+name
+                    let size = (row[.fileSizeKey] as? NSNumber)?.int64Value ?? 0
+                    return SMBEntry(name:name,path:full,folder:folder,size:size)
+                }.sorted { if $0.folder != $1.folder { return $0.folder }; return $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+                message = "\(files.count) elementer"
+            } catch { message = "SMB-mappen kunne ikke åbnes" }
+        }
+    }
+    func download(_ entry:SMBEntry,play:@escaping(URL)->Void) {
+        guard !busy,let client = smb,!entry.folder,entry.size > 0,entry.size <= 150_000_000 else { message = "SMB-fil skal være under 150 MB"; return }
+        busy = true; message = "Henter musik …"
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("homeaudio-"+UUID().uuidString).appendingPathExtension((entry.name as NSString).pathExtension)
+        Task {
+            defer { busy = false }
+            do {
+                try await client.downloadItem(atPath:entry.path,to:url,progress:{ bytes,total in bytes <= 150_000_000 && total <= 150_000_000 })
+                let size = (try FileManager.default.attributesOfItem(atPath:url.path)[.size] as? NSNumber)?.int64Value ?? 0
+                guard size == entry.size else { throw URLError(.cannotDecodeContentData) }
+                message = ""; play(url)
+            } catch { try? FileManager.default.removeItem(at:url); message = "Musikfil kunne ikke hentes" }
+        }
+    }
 }
 private struct MusicTrack: Identifiable, Codable, Equatable {
     var id = UUID()
@@ -303,6 +547,70 @@ private func parseM3U(_ text:String,base:URL) -> [MusicTrack] {
     }
     return result
 }
+private final class AudioMeter {
+    private let lock = NSLock()
+    private var bins = [Float](repeating:0,count:24)
+    private var stamp = Date.distantPast
+    var format = AudioStreamBasicDescription()
+    func consume(_ buffers: UnsafeMutablePointer<AudioBufferList>,frames:Int) {
+        guard format.mFormatID == kAudioFormatLinearPCM,
+              format.mFormatFlags & kAudioFormatFlagIsFloat != 0,format.mBitsPerChannel == 32,frames > 0,
+              let first = UnsafeMutableAudioBufferListPointer(buffers).first,let raw = first.mData else { return }
+        let channels = max(1,Int(first.mNumberChannels)), count = min(Int(first.mDataByteSize)/4,frames*channels)
+        guard count >= 24,lock.try() else { return }; defer { lock.unlock() }
+        let samples = raw.assumingMemoryBound(to:Float.self)
+        let block = max(1,count/24)
+        for i in 0..<24 {
+            let lo = i*block, hi = min(count,lo+block)
+            var energy:Float = 0
+            for j in stride(from:lo,to:hi,by:channels) { let v = samples[j]; if v.isFinite { energy += v*v } }
+            let rms = sqrt(energy/Float(max(1,(hi-lo)/channels)))
+            bins[i] = max(min(1,rms*3),bins[i]*0.55)
+        }
+        stamp = Date()
+    }
+    func snapshot() -> [Float]? {
+        lock.lock(); defer { lock.unlock() }
+        return Date().timeIntervalSince(stamp) < 1.5 ? bins : nil
+    }
+}
+private func attachMeter(_ meter:AudioMeter,to item:AVPlayerItem) async {
+    guard let track = try? await item.asset.loadTracks(withMediaType:.audio).first else { return }
+    let retained = Unmanaged.passRetained(meter)
+    var callbacks = MTAudioProcessingTapCallbacks(
+        version:kMTAudioProcessingTapCallbacksVersion_0,
+        clientInfo:retained.toOpaque(),
+        init:{ _,info,storage in storage.pointee = info },
+        finalize:{ tap in Unmanaged<AudioMeter>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).release() },
+        prepare:{ tap,_,format in Unmanaged<AudioMeter>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).takeUnretainedValue().format = format.pointee },
+        unprepare:{ _ in },
+        process:{ tap,frames,_,buffer,framesOut,flagsOut in
+            let status = MTAudioProcessingTapGetSourceAudio(tap,frames,buffer,flagsOut,nil,framesOut)
+            if status == noErr { Unmanaged<AudioMeter>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).takeUnretainedValue().consume(buffer,frames:Int(framesOut.pointee)) }
+        })
+    var tap: Unmanaged<MTAudioProcessingTap>?
+    let result = MTAudioProcessingTapCreate(kCFAllocatorDefault,&callbacks,kMTAudioProcessingTapCreationFlag_PreEffects,&tap)
+    guard result == noErr,let tap = tap else { retained.release(); return }
+    let parameters = AVMutableAudioMixInputParameters(track:track)
+    parameters.audioTapProcessor = tap.takeRetainedValue()
+    let mix = AVMutableAudioMix(); mix.inputParameters = [parameters]
+    item.audioMix = mix
+}
+private final class RadioMetadata: NSObject, AVPlayerItemMetadataOutputPushDelegate {
+    let report: (String,String) -> Void
+    init(_ report:@escaping(String,String)->Void) { self.report = report }
+    func metadataOutput(_ output:AVPlayerItemMetadataOutput,didOutputTimedMetadataGroups groups:[AVTimedMetadataGroup],from track:AVPlayerItemTrack?) {
+        var title = "",artist = ""
+        for item in groups.flatMap(\.items) {
+            let key = (item.identifier?.rawValue ?? "")+" "+String(describing:item.key ?? "" as NSString)
+            let lower = key.lowercased()
+            let value = item.stringValue?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
+            if lower.contains("artist") || lower.contains("tpe1") { artist = value }
+            if lower.contains("title") || lower.contains("tit2") || lower.contains("streamtitle") { title = value }
+        }
+        if !title.isEmpty || !artist.isEmpty { report(title,artist) }
+    }
+}
 private struct Station: Identifiable {
     let name: String; let url: URL
     var id: String { name }
@@ -338,6 +646,65 @@ private struct Station: Identifiable {
     var connected: Bool { endpoint != nil }
     @Published var artist = ""
     @Published var cover: UIImage?
+    @Published var waveMeter = AudioMeter()
+    @Published var radioSong = ""
+    @Published var radioArtist = ""
+    @Published var mirrorEnabled = UserDefaults.standard.object(forKey:"tv.mirrorAudio") as? Bool ?? true
+    private var mirror: AVPlayer?
+    private var metadataDelegate: RadioMetadata?
+    private var audioTask: Task<Void,Never>?
+    private var temporaryMusic: URL?
+    func stopAnalysis() {
+        audioTask?.cancel(); audioTask = nil; mirror?.pause(); mirror = nil; metadataDelegate = nil
+        waveMeter = AudioMeter(); radioSong = ""; radioArtist = ""
+    }
+    func analyze(_ item:AVPlayerItem,radio:Bool) {
+        let meter = waveMeter
+        if radio {
+            let delegate = RadioMetadata { [weak self] title,artist in
+                Task { @MainActor in
+                    guard let self = self,self.waveMeter === meter else { return }
+                    self.updateRadio(title,artist)
+                }
+            }
+            metadataDelegate = delegate
+            let output = AVPlayerItemMetadataOutput(identifiers:nil)
+            output.setDelegate(delegate,queue:.main); item.add(output)
+        }
+        audioTask?.cancel()
+        audioTask = Task { await attachMeter(meter,to:item) }
+    }
+    func updateRadio(_ rawTitle:String,_ rawArtist:String) {
+        guard let station = current else { return }
+        let t = rawTitle.trimmingCharacters(in:.whitespacesAndNewlines)
+        let a = rawArtist.trimmingCharacters(in:.whitespacesAndNewlines)
+        if !t.isEmpty,t.caseInsensitiveCompare(station.name) != .orderedSame {
+            if a.isEmpty,let split = t.range(of:" - ") {
+                radioArtist = String(t[..<split.lowerBound]); radioSong = String(t[split.upperBound...])
+            } else { radioSong = t; if !a.isEmpty { radioArtist = a } }
+        } else if !a.isEmpty { radioArtist = a }
+    }
+    func startMirror(_ s:Station) {
+        guard mirrorEnabled else { return }
+        let item = AVPlayerItem(url:s.url)
+        mirror = AVPlayer(playerItem:item); mirror?.isMuted = true
+        analyze(item,radio:true); mirror?.play()
+    }
+    func setMirror(_ enabled:Bool) {
+        mirrorEnabled = enabled; UserDefaults.standard.set(enabled,forKey:"tv.mirrorAudio")
+        if connected { stopAnalysis(); if enabled,let s = current,status == "Afspiller" { startMirror(s) } }
+    }
+    func playSMBFile(_ url:URL,name:String) {
+        if connected { useTV() }
+        playMusic(MusicTrack(name:name,url:url))
+        temporaryMusic = url
+    }
+    func playNetwork(_ item:MediaEntry) {
+        guard let url = item.url else { return }
+        playMusic(MusicTrack(name:item.name,url:url))
+        if !item.artist.isEmpty { artist = item.artist }
+        if let cover = item.cover { updateArtwork(cover) }
+    }
     @Published var bands: [EQBand] = []
     @Published var library: [MusicTrack] = []
     @Published var queue: [MusicTrack] = []
@@ -425,6 +792,7 @@ private struct Station: Identifiable {
     func clearQueue() { queueIndex = nil; queue = []; saveMusic() }
     private func resetCover() { artTask?.cancel(); artTask = nil; cover = nil; lastArtURL = ""; lastMeta = .distantPast; elapsed = 0; total = 0 }
     private func clearTrack() {
+        stopAnalysis(); if let url = temporaryMusic { av?.pause(); av = nil; try? FileManager.default.removeItem(at:url); temporaryMusic = nil }
         if let observer = endObserver { NotificationCenter.default.removeObserver(observer); endObserver = nil }
         queueTrack = nil; queueIndex = nil; lastRemoteState = ""; resetCover()
     }
@@ -446,6 +814,7 @@ private struct Station: Identifiable {
             try? AVAudioSession.sharedInstance().setActive(true)
             let item = AVPlayerItem(url:track.url)
             av = AVPlayer(playerItem:item)
+            analyze(item,radio:false)
             endObserver = NotificationCenter.default.addObserver(forName:.AVPlayerItemDidPlayToEndTime,object:item,queue:.main) { [weak self] _ in
                 Task { @MainActor in
                     guard let self = self,self.queueTrack?.id == track.id else { return }
@@ -590,7 +959,7 @@ private struct Station: Identifiable {
             c.queryItems = [URLQueryItem(name:"name",value:query),URLQueryItem(name:"hidebroken",value:"true"),URLQueryItem(name:"limit",value:"50")]
             do {
                 var request = URLRequest(url:c.url!); request.timeoutInterval = 10
-                request.setValue("HomeAudioPlayer-tvOS/1.3",forHTTPHeaderField:"User-Agent")
+                request.setValue("HomeAudioPlayer-tvOS/1.4",forHTTPHeaderField:"User-Agent")
                 let (data,response) = try await URLSession.shared.data(for:request)
                 guard let http = response as? HTTPURLResponse, http.statusCode == 200, data.count < 2_000_000 else { throw URLError(.badServerResponse) }
                 var seen = Set<String>()
@@ -748,7 +1117,7 @@ private struct Station: Identifiable {
             do {
                 let r = try await command(e, cmd)
                 guard r.uppercased() == "OK" || str(json(r),"status").uppercased() == "OK" else { status = "WiiM afviste kommandoen"; return }
-                if let station = station { current = station; artist = ""; title = station.name }
+                if let station = station { current = station; artist = ""; title = station.name; startMirror(station) }
                 if cmd.hasPrefix("setPlayerCmd:vol:"), let v = Int(cmd.split(separator:":").last ?? "") { volume = v; if let i = rooms.firstIndex(where:{$0.ip == e.ip}) { rooms[i].volume = v } }
                 if cmd.hasPrefix("multiroom:SlaveVolume:") { let parts = cmd.split(separator:":"); if parts.count == 4, let v = Int(parts[3]), let i = rooms.firstIndex(where:{$0.ip == String(parts[2])}) { rooms[i].volume = v } }
                 status = "Kommando sendt"
@@ -762,7 +1131,7 @@ private struct Station: Identifiable {
         av?.pause()
         try? AVAudioSession.sharedInstance().setCategory(.playback)
         try? AVAudioSession.sharedInstance().setActive(true)
-        av = AVPlayer(url: s.url); av?.play(); current = s; artist = ""; title = s.name; status = "Starter radio …"
+        let item = AVPlayerItem(url:s.url); av = AVPlayer(playerItem:item); current = s; artist = ""; title = s.name; analyze(item,radio:true); av?.play(); status = "Starter radio …"
     }
     func toggle() {
         if endpoint != nil { remote("setPlayerCmd:onepause"); return }
@@ -793,9 +1162,9 @@ private struct Station: Identifiable {
             let j = json(reply)
             mutedAudio = str(j,"mute") == "1"
             if let v = Int(str(j,"vol")) { volume = max(0,min(100,v)) }
-            artist = decodeTitle(str(j,"Artist"))
-            let t = decodeTitle(str(j,"Title"))
-            if !t.isEmpty { title = t }
+            let performer = decodeTitle(str(j,"Artist").isEmpty ? str(j,"artist") : str(j,"Artist"))
+            let t = decodeTitle(str(j,"Title").isEmpty ? str(j,"title") : str(j,"Title"))
+            if current != nil { updateRadio(t,performer) } else { if !performer.isEmpty { artist = performer }; if !t.isEmpty { title = t } }
             let state = str(j,"status")
             let previousElapsed = elapsed, previousTotal = total
             elapsed = max(0,(Double(str(j,"curpos")) ?? 0)/1000)
@@ -805,12 +1174,14 @@ private struct Station: Identifiable {
                 lastRemoteState = state; if queueTrack?.id == track.id { advance(1) }; return
             }
             lastRemoteState = state
-            if Date().timeIntervalSince(lastMeta) > 12 {
+            if state == "pause" || state == "stop" { mirror?.pause() }
+            else if state == "play" || state == "playing" { if let mirror = mirror { mirror.play() } else if let s = current, mirrorEnabled { startMirror(s) } }
+            if Date().timeIntervalSince(lastMeta) > 5 {
                 lastMeta = Date()
                 if let raw = try? await command(e,"getMetaInfo"), endpoint == e, !busy {
                     let outer = json(raw), meta = outer["metaData"] as? [String:Any] ?? outer
-                    let name = str(meta,"title"), performer = str(meta,"artist")
-                    if !name.isEmpty { title = decodeTitle(name) }; if !performer.isEmpty { artist = decodeTitle(performer) }
+                    let name = decodeTitle(str(meta,"title").isEmpty ? str(meta,"Title") : str(meta,"title")), performer = decodeTitle(str(meta,"artist").isEmpty ? str(meta,"Artist") : str(meta,"artist"))
+                    if current != nil { updateRadio(name,performer) } else { if !name.isEmpty { title = name }; if !performer.isEmpty { artist = performer } }
                     for key in ["albumArtURI","albumArtUrl","albumArtURL","artwork","cover","art_url","albumArt"] {
                         if let url = mediaURL(str(meta,key)), url.scheme == "https" || url.host == e.ip { updateArtwork(url); break }
                     }
@@ -884,6 +1255,11 @@ private struct StationArt: View {
 }
 private struct HomeView: View {
     @StateObject private var player = Player()
+    @StateObject private var network = NetworkMusic()
+    @State private var smbHost = ""
+    @State private var smbUser = ""
+    @State private var smbPassword = ""
+    @State private var smbManualShare = ""
     @State private var page: Page = .home
     @State private var query = ""
     @State private var customName = ""
@@ -924,7 +1300,7 @@ private struct HomeView: View {
             HStack {
                 Text("Videreudviklet af HDUUS i samarbejde med ChatGPT").foregroundStyle(muted)
                 Spacer()
-                Text("tvOS 1.3 Beta").foregroundStyle(muted)
+                Text("tvOS 1.4 Beta").foregroundStyle(muted)
             }.font(.caption2)
         }.padding(42)
         .background(appBackground.ignoresSafeArea())
@@ -973,7 +1349,7 @@ private struct HomeView: View {
             }
             Spacer()
             Text("UOFFICIEL APPLE TV-APP").font(.caption2).foregroundStyle(muted)
-            Text("Version 1.3 Beta").font(.caption2).foregroundStyle(muted)
+            Text("Version 1.4 Beta").font(.caption2).foregroundStyle(muted)
         }.padding(16).frame(width: 300).frame(maxHeight: .infinity)
             .background(side, in: RoundedRectangle(cornerRadius: 14))
     }
@@ -1016,8 +1392,11 @@ private struct HomeView: View {
             HStack(alignment: .center, spacing: 28) {
                 Button { showFull = true } label: { StationArt(station: player.currentStation, size: 230, cover: player.cover) }.buttonStyle(.plain)
                 VStack(alignment: .leading, spacing: 14) {
-                    Text(player.title).font(.title2.bold()).lineLimit(2)
-                    if !player.artist.isEmpty { Text(player.artist).foregroundStyle(muted).lineLimit(1) }
+                    Text(player.currentStation?.name ?? player.title).font(.title2.bold()).lineLimit(2)
+                    if player.currentStation != nil {
+                        Text(player.radioSong.isEmpty ? tr("Venter på sanginformation …") : player.radioSong).font(.title3).lineLimit(2)
+                        if !player.radioArtist.isEmpty { Text(player.radioArtist).foregroundStyle(muted).lineLimit(1) }
+                    } else if !player.artist.isEmpty { Text(player.artist).foregroundStyle(muted).lineLimit(1) }
                     Text(player.output).font(.caption).foregroundStyle(muted)
                     HStack(spacing: 14) {
                         Button { player.advance(-1) } label: { Image(systemName: "backward.end.fill") }
@@ -1047,8 +1426,8 @@ private struct HomeView: View {
         .fullScreenCover(isPresented:$showFull) {
             VStack(spacing:24) {
                 StationArt(station:player.currentStation,size:360,cover:player.cover)
-                Text(player.title).font(.largeTitle.bold())
-                Text(player.artist).foregroundStyle(muted)
+                Text(player.currentStation?.name ?? player.title).font(.largeTitle.bold())
+                Text(player.currentStation == nil ? player.artist : [player.radioArtist,player.radioSong].filter{!$0.isEmpty}.joined(separator:" · ")).foregroundStyle(muted)
                 if spectrum { spectrumView }
                 Button(tr("Afspil / pause")) { player.toggle() }
                 Button(tr("Luk")) { showFull = false }
@@ -1056,17 +1435,16 @@ private struct HomeView: View {
         }
     }
     private var spectrumView: some View {
-        VStack(alignment:.leading,spacing:4) {
-            TimelineView(.animation(minimumInterval:0.12)) { context in
+        TimelineView(.animation(minimumInterval:0.1)) { _ in
+            let data = player.waveMeter.snapshot()
+            VStack(alignment:.leading,spacing:4) {
                 HStack(alignment:.center,spacing:6) {
-                    ForEach(0..<36) { i in
-                        let t = context.date.timeIntervalSinceReferenceDate
-                        let h = player.status == "Afspiller" ? 8 + 34 * abs(sin(t*3 + Double(i)*0.63) * cos(t*1.7 + Double(i)*0.31)) : 5
-                        Capsule().fill(accent.opacity(0.8)).frame(height:CGFloat(h)).frame(maxWidth:.infinity)
+                    ForEach(0..<24) { i in
+                        Capsule().fill(accent.opacity(0.8)).frame(height:CGFloat(5+40*(data?[i] ?? 0))).frame(maxWidth:.infinity)
                     }
-                }.frame(height:48)
+                }.frame(height:50)
+                Text(data == nil ? tr("Lydmåling ikke tilgængelig for denne kilde") : player.connected ? tr("Målt radiostream · kan være forsinket i forhold til WiiM") : tr("Målt lydsignal")).font(.caption2).foregroundStyle(muted)
             }
-            Text(tr("Dekorativ animation – ikke målt lyd")).font(.caption2).foregroundStyle(muted)
         }
     }
     private var volumeControls: some View {
@@ -1086,7 +1464,7 @@ private struct HomeView: View {
     }
     private func stationRow(_ s: Station) -> some View {
         HStack(spacing: 12) {
-            Button { player.play(s) } label: {
+            Button { player.play(s); page = .home } label: {
                 HStack(spacing: 14) {
                     StationArt(station: s, size: 54)
                     Text(s.name).font(.caption).lineLimit(1)
@@ -1128,10 +1506,61 @@ private struct HomeView: View {
             }
         }.modifier(LinuxPanel()).onAppear { query = "" }
     }
+    private var networkPage: some View {
+        VStack(alignment:.leading,spacing:16) {
+            Button(tr("Find musik på lokalnettet")) { network.scan() }.disabled(network.busy)
+            if network.busy { ProgressView() }
+            Text("DLNA / UPnP").font(.title3.bold())
+            ForEach(network.servers) { server in
+                Button { network.select(server) } label: { Label(server.name,systemImage:"externaldrive.connected.to.line.below") }.disabled(network.busy)
+            }
+            if network.selected != nil {
+                Text(network.folderName).font(.headline)
+                if network.canBack { Button(tr("Tilbage")) { network.back() }.disabled(network.busy) }
+                ForEach(network.entries) { item in
+                    HStack {
+                        Button {
+                            if item.folder { network.open(item) }
+                            else { player.playNetwork(item); page = .home }
+                        } label: { Label(item.name,systemImage:item.folder ? "folder" : "music.note") }.disabled(network.busy || player.busy)
+                        if let url = item.url { Button { player.enqueue(MusicTrack(name:item.name,url:url)) } label: { Image(systemName:"text.badge.plus") } }
+                    }
+                }
+                if network.canLoadMore { Button(tr("Vis flere")) { network.loadFolder(append:true) }.disabled(network.busy) }
+            }
+            Text("SMB / Windows / NAS").font(.title3.bold())
+            ForEach(network.smbHosts) { host in
+                Button { smbHost = host.ip } label: { Label(host.name.isEmpty ? host.ip : host.name,systemImage:"desktopcomputer") }
+            }
+            TextField(tr("Serverens IP eller .local-navn"),text:$smbHost)
+            TextField(tr("Brugernavn (eller guest)"),text:$smbUser)
+            SecureField(tr("Adgangskode"),text:$smbPassword)
+            Button(tr("Forbind SMB")) { network.login(smbHost,smbUser,smbPassword); smbPassword = "" }.disabled(network.busy)
+            if network.smbConnected {
+                ForEach(network.shares,id:\.self) { share in Button { network.selectShare(share) } label: { Label(share,systemImage:"folder") }.disabled(network.busy) }
+                TextField(tr("Navn på delt mappe"),text:$smbManualShare)
+                Button(tr("Åbn delt mappe")) { network.selectShare(smbManualShare) }.disabled(network.busy || smbManualShare.isEmpty)
+            }
+            if !network.smbShare.isEmpty {
+                Text(network.folderName).font(.headline)
+                Text(tr("SMB afspilles på Apple TV; vælg DLNA for WiiM.")).font(.caption).foregroundStyle(muted)
+                if network.canBack { Button(tr("Tilbage")) { network.back() }.disabled(network.busy) }
+                ForEach(network.files) { file in
+                    Button {
+                        if file.folder { network.openSMB(file) }
+                        else { network.download(file) { url in player.playSMBFile(url,name:file.name); page = .home } }
+                    } label: { Label(file.name,systemImage:file.folder ? "folder" : "music.note") }.disabled(network.busy || player.busy)
+                }
+            }
+            Text(network.message).foregroundStyle(muted)
+        }
+    }
     private var musicPage: some View {
         VStack(alignment:.leading,spacing:20) {
             Text(tr("Musikbibliotek")).font(.title2.bold())
-            Text(tr("Musik fra din netværksserver via HTTP(S) eller M3U.")).font(.caption).foregroundStyle(muted)
+            networkPage
+            Divider()
+            Text(tr("Gemte musiklinks og spillelister")).font(.title3.bold())
             TextField(tr("Navn"),text:$trackName)
             TextField("http://server/music/track.mp3",text:$trackURL)
             Button(tr("Tilføj musiklink")) { player.addTrack(trackName,trackURL) }
@@ -1289,6 +1718,8 @@ private struct HomeView: View {
             Text(tr("Farver")).font(.title3.bold())
             HStack { ForEach(["mint","blue","purple","orange","pink","red"],id:\.self) { c in Button(c.capitalized) { accentName = c }.tint(accentName == c ? accent : muted) } }
             Button(tr(spectrum ? "Slå animation fra" : "Slå animation til")) { spectrum.toggle() }
+            Button(tr(player.mirrorEnabled ? "Slå ekstra radiostrøm fra" : "Slå ekstra radiostrøm til")) { player.setMirror(!player.mirrorEnabled) }
+            Text(tr("Ekstra lydløs radiostrøm bruges til sanginfo og lydmåling på WiiM.")).font(.caption).foregroundStyle(muted)
         }.modifier(LinuxPanel())
     }
 }

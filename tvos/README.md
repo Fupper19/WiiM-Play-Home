@@ -1,8 +1,15 @@
-# Home Audio Player for Apple TV · 1.3 Beta
+# Home Audio Player for Apple TV · 1.4 Beta
 
 Native SwiftUI tvOS app, minimum tvOS 17. Made for Siri Remote.
 Independent unofficial WiiM controller. GPL-3.0-or-later.
 Original WiiM Play: Scott Shumate (ShumaTech). Further development HDUUS with ChatGPT.
+
+## Nyt i 1.4
+- Radiovalg åbner Hjem, med stationsnavn, titel og kunstner, hvor metadata findes. WiiM API og tidsbestemte streammetadata.
+- Ægte PCM-baserede lydniveausøjler via AVPlayer audio tap. Ikke FFT. Ikke alle streams understøtter tap; viser utilgængelig frem for kunstig animation.
+- Ved WiiM-radio kan en ekstra lydløs stream analyseres på Apple TV, med mulig forsinkelse og ekstra netværkstrafik. Kan deaktiveres under Indstillinger. Kan ikke måle WiiM's direkte udgang eller andre kilder.
+- Søgning efter DLNA/UPnP musikservere og SMB Bonjour-annoncer, mappebrowser. DLNA-musik kan afspilles på WiiM og Apple TV. SMB2/3 kan browses med lokale loginoplysninger og afspilles på Apple TV via en midlertidig fil (maks. 150 MB); WiiM kræver DLNA. SMB-adgangskoder gemmes ikke. SMB1 understøttes ikke.
+- Ingen automatisk appopdatering. Fysisk test kræves. AMSMB2 er dynamisk linket; se THIRD_PARTY.txt.
 
 ## Nyt i 1.3
 - Ingen automatiske appopdateringer eller automatisk kontrol af versioner.

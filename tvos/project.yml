@@ -2,6 +2,10 @@ name: HomeAudioPlayerTV
 options:
   deploymentTarget:
     tvOS: "17.0"
+packages:
+  AMSMB2:
+    url: https://github.com/amosavian/AMSMB2.git
+    exactVersion: 3.0.0
 targets:
   HomeAudioPlayerTV:
     type: application
@@ -16,13 +20,17 @@ targets:
         buildPhase: resources
       - path: ../linux/home/wiim_logo.png
         buildPhase: resources
+    dependencies:
+      - package: AMSMB2
+        product: AMSMB2
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dk.hduus.homeaudio.tv
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_VERSION: "5.0"
-        MARKETING_VERSION: "1.3"
-        CURRENT_PROJECT_VERSION: "6"
+        MARKETING_VERSION: "1.4"
+        CURRENT_PROJECT_VERSION: "7"
         INFOPLIST_FILE: Info.plist
         GENERATE_INFOPLIST_FILE: NO
         TARGETED_DEVICE_FAMILY: "3"

@@ -1,3 +1,7 @@
+## Nyt i 0.16.7
+
+Ved DLNA-afspilning starter næste sang i mappen automatisk. Normal stopper efter sidste sang. Gentag alle begynder forfra, og Gentag én afspiller samme sang igen. Lad appen køre, også ved afspilning på WiiM. Brug Stop i appen, hvis du vil afbryde. Når WiiM ikke oplyser varigheden, tolkes to på hinanden følgende stopmeldinger efter afspilning som afslutningen på et nummer.
+
 ## Nyt i 0.16.6
 
 Ved DLNA-afspilning skifter Forrige og Næste mellem sangene i den valgte mappe. Undermapper springes over. Rækkefølgen bevares, når du bladrer videre i biblioteket. Hjem, miniafspilleren og fuldskærm bruger samme liste. Med Gentag alle kan du skifte fra sidste til første nummer og omvendt.

@@ -18,7 +18,7 @@ import i18n
 import nowplaying
 from extras import THEMES, latest_release, dropped_audio, radio_backup, folder_cover, REPO
 
-VERSION = '0.16.6'
+VERSION = '0.16.7'
 SIDEBAR_WIDTH = 240
 MAIN_ART_SIZE = 328
 PC_OUTPUT = 'Denne pc – højttalere / hovedtelefoner'
@@ -978,7 +978,6 @@ class App:
         self.local_cover_key=None; self.pc_source=source; self.radio_current=station; self.active_station=None; self.cover_station=None; self.art=None; self.art_url=''; self.show_radio_album('')
         if station: self.show_station(station); self.track.config(text=station); self.artist.config(text=radio_description(station))
         else: self.cover.config(image='',text='♫'); self.track.config(text=Path(source).stem if isinstance(source,Path) else 'Musikstream'); self.artist.config(text=tr('Afspilning på denne pc'))
-        if self.dlna_track and self.dlna_track['url']==source: self.start_dlna(self.dlna_track)
         self.quality.config(text=''); self.progress.configure(to=1); self.progress.set(0); self.times.config(text='0:00 / 0:00'); self.history_key=None; self.set_playback('buffering'); self.play_button.config(text='▶'); self.note.config(text=tr('Afspiller på denne pc …')); return True
 
     def pc_play_track(self,index):
@@ -1010,7 +1009,9 @@ class App:
         if cmd=='onepause':
             if self.pc.process is None:
                 if self.local_index is not None: self.pc_play_track(self.local_index)
-                elif self.pc_source is not None: self.pc_start(self.pc_source,self.radio_current)
+                elif self.pc_source is not None:
+                    details=self.dlna_track
+                    if self.pc_start(self.pc_source,self.radio_current) and details: self.start_dlna(details)
             else:
                 self.pc.paused=not self.pc.paused; self.pc.set('pause',self.pc.paused)
             return
@@ -1042,7 +1043,9 @@ class App:
         result=self.pc.poll(); state=result['state']; self.set_playback(state); self.play_button.config(text='Ⅱ' if state=='playing' else '▶')
         if result.get('error'): self.error(result['error']); return
         if result.get('ended'):
-            if self.local_auto and self.local_index is not None: self.pc_step(1,automatic=True)
+            if self.dlna_track:
+                if not self.dlna_track['manual_stop']: self.step_dlna(1,automatic=True)
+            elif self.local_auto and self.local_index is not None: self.pc_step(1,automatic=True)
             return
         if state=='playing' and self.radio_current: self.active_station=self.radio_current; self.refresh_radio_marks()
         meta=result.get('metadata') or {}; meta={str(k).lower():str(v) for k,v in meta.items()} if isinstance(meta,dict) else {}
@@ -1090,9 +1093,17 @@ class App:
         if self.dlna_track and cmd in ('prev','next'):
             self.step_dlna(1 if cmd=='next' else -1)
             return
+        if self.dlna_track and cmd in ('stop','onepause'):
+            self.dlna_track['manual_stop']=cmd=='stop'
+            self.dlna_track['seen']=False
+            self.dlna_track['stops']=0
+            if cmd=='stop' and not self.pc_mode and self.radio_pending is not None:
+                self.dlna_track['stop_after_request']=self.radio_pending
         if self.dlna_track and cmd.startswith('loopmode:'):
+            self.dlna_track['loop']=int(cmd.split(':')[1])
             self.dlna_track['repeat']=cmd=='loopmode:0'
             self.dlna_buttons()
+            return
         if self.pc_mode: self.pc_transport(cmd); return
         if self.local_busy and (cmd in ('next','prev','stop','onepause') or cmd.startswith('switchmode:')):
             self.error(tr('Vent på at WiiM har modtaget musiknummeret')); return
@@ -1140,7 +1151,12 @@ class App:
             if station:
                 self.show_station(station); self.track.config(text=station); self.artist.config(text=radio_description(station))
             else: self.cover.config(image='',text='♫'); self.art=None
-            if dlna: self.start_dlna(dlna)
+            if dlna:
+                stop_after=stepping and self.dlna_track and self.dlna_track.get('stop_after_request')==request
+                self.start_dlna(dlna)
+                if stop_after:
+                    self.transport('stop')
+                    return
             self.note.config(text=tr('Afspilning sendt til ')+ip)
             if not stepping and self.current_page==origin: self.radio_home()
         def fail(e):
@@ -1396,7 +1412,7 @@ class App:
                 self.polling=False
                 if gen==self.generation: self.connection('offline'); self.error(e)
             self.submit(work,done,fail)
-        self.root.after(1000 if self.local_index is not None else 2500,self.poll)
+        self.root.after(1000 if self.local_index is not None or self.dlna_track else 2500,self.poll)
     def update_player(self,s,m,volume_revision=None,radio_revision=None):
         self.connection('connected'); self.set_playback(playback_state(s)); self.play_button.config(text='Ⅱ' if self.playback=='playing' else '▶'); self.status=s; meta=m.get('metaData',m.get('metadata',m)); meta=meta if isinstance(meta,dict) else {}; title=meta.get('title') or decoded(s.get('Title')) or tr('Ingen titel'); artist=meta.get('artist') or decoded(s.get('Artist')); album=meta.get('album') or decoded(s.get('Album')); self.track.config(text=title); self.artist.config(text=' • '.join(filter(None,[artist,album]))); self.quality.config(text=audio_details(s,meta)); total=num(s.get('totlen')); cur=num(s.get('curpos')); self.progress.configure(to=max(1,total/1000)); self.progress.set(cur/1000); self.times.config(text=fmt(cur)+' / '+fmt(total)); self.update_volume_status(s,volume_revision); self.mute.config(text=tr('Slå lyd til') if str(s.get('mute'))=='1' else tr('Slå lyd fra')); art=meta.get('albumArtURI') or meta.get('albumArtUrl') or meta.get('artUrl') or ''
         if self.radio_pending is not None or (radio_revision is not None and radio_revision!=self.radio_request):
@@ -1404,11 +1420,13 @@ class App:
         if self.dlna_track:
             track=self.dlna_track
             uris=[decoded(s.get(k)).strip() for k in ('currentURI','currentUri','uri','url','streamUrl') if s.get(k)]
+            uris=[u for u in uris if u.lower() not in ('unknown','not_implemented','no_media_present','0')]
             match=any(U.unquote(u)==U.unquote(track['url']) for u in uris)
             if match or not uris or time.monotonic()<track['until']:
                 if match: track['until']=0
                 title,artist=self.refresh_dlna(meta if match or not uris else {})
                 self.record_history(title,artist)
+                if match or not uris: self.observe_dlna_end(s,match)
                 return
             self.dlna_track=None
             self.dlna_buttons()
@@ -1842,7 +1860,7 @@ class App:
                                   covers=tuple(dict.fromkeys(images+parent)),row=row))
             if selected is None: return
             details=dict(queue[selected],queue=tuple(queue),index=selected,listing=self.items,
-                         repeat=self.loop_choice.current()==1)
+                         repeat=self.loop_choice.current()==1,loop=(4,0,1)[self.loop_choice.current()])
             self.play_url(url,dlna=details)
 
     def dlna_target(self,delta):
@@ -1860,15 +1878,56 @@ class App:
             button.state(['disabled'] if disabled else ['!disabled'])
         if self.full is not None: self.update_full_buttons()
 
-    def step_dlna(self,delta):
-        i=self.dlna_target(delta)
-        if i is None: return
+    def observe_dlna_end(self,status,matched):
+        # WiiM may clear position, duration and URI before reporting stop.
         t=self.dlna_track
-        details=dict(t['queue'][i],queue=t['queue'],index=i,listing=t['listing'],repeat=t.get('repeat',False))
+        if not t or t['manual_stop'] or self.radio_pending is not None: return
+        state=playback_state(status)
+        now=time.monotonic()
+        if state=='playing':
+            if not matched and not t['seen'] and now<t['until'] and not num(status.get('curpos')): return
+            t['seen']=True
+            t['stops']=0
+            t['last_play']=now
+            pos=num(status.get('curpos'))
+            if pos>0: t['position']=pos
+            length=num(status.get('totlen'))
+            if length>0: t['length']=length
+        elif state in ('paused','buffering','unknown'):
+            t['seen']=False
+            t['stops']=0
+        elif state=='stopped' and t['seen']:
+            t['stops']+=1
+            length=t['length'] or num(status.get('totlen'))
+            pos=max(t['position'],num(status.get('curpos')))
+            elapsed=min(3000,1000*(now-t['last_play']))
+            if length and pos:
+                if pos+elapsed<length-min(3000,length*.15):
+                    t['seen']=False
+                    return
+            elif t['stops']<2:
+                return
+            t['seen']=False
+            self.step_dlna(1,automatic=True)
+
+    def step_dlna(self,delta,automatic=False):
+        t=self.dlna_track
+        if not t or not t.get('queue') or self.radio_pending is not None: return
+        loop=t.get('loop',4)
+        i=self.dlna_target(delta)
+        if automatic:
+            if loop==1 or (loop==0 and len(t['queue'])==1):
+                i=t['index']
+            elif loop==3 and len(t['queue'])>1:
+                import random
+                i=random.choice([j for j in range(len(t['queue'])) if j!=t['index']])
+        if i is None: return
+        details=dict(t['queue'][i],queue=t['queue'],index=i,listing=t['listing'],repeat=t.get('repeat',False),loop=loop)
         self.play_url(details['url'],dlna=details,stepping=True)
 
     def start_dlna(self,details):
-        self.dlna_track=dict(details,until=time.monotonic()+7,pending=False,retry=0,loaded=False)
+        self.dlna_track=dict(details,until=time.monotonic()+7,pending=False,retry=0,loaded=False,
+                             manual_stop=False,seen=False,position=0,length=0,last_play=0,stops=0)
         self.art=None
         self.art_url=''
         self.cover_station=None

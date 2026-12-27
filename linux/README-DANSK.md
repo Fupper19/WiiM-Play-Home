@@ -1,6 +1,10 @@
-# Home Audio Player 0.16.6 (uofficiel Linux-udgave)
+# Home Audio Player 0.16.7 (uofficiel Linux-udgave)
 
-[Hent installationspakken til Linux Mint](https://github.com/Fupper19/WiiM-Play-Home/releases/download/v0.16.6/wiimplay-home_0.16.6-1_all.deb) · [Installationsvejledning](#anbefalet-installation-med-deb)
+## Nyt i 0.16.7
+
+Ved DLNA-afspilning starter næste sang i mappen automatisk. Normal stopper efter sidste sang. Gentag alle begynder forfra, og Gentag én afspiller samme sang igen. Lad appen køre, også ved afspilning på WiiM. Brug Stop i appen, hvis du vil afbryde. Når WiiM ikke oplyser varigheden, tolkes to på hinanden følgende stopmeldinger efter afspilning som afslutningen på et nummer.
+
+[Hent installationspakken til Linux Mint](https://github.com/Fupper19/WiiM-Play-Home/releases/download/v0.16.7/wiimplay-home_0.16.7-1_all.deb) · [Installationsvejledning](#anbefalet-installation-med-deb)
 
 ## Nyt i 0.16.6
 
@@ -73,7 +77,7 @@ DR, 2017. Wikimedia Commons angiver disse filer som public domain (PD-textlogo).
 
 ## Anbefalet installation med DEB
 
-Hent `wiimplay-home_0.16.6-1_all.deb` fra mappen [packages](packages/). Luk den gamle app, dobbeltklik på DEB-filen og vælg Installer pakke. Start **Home Audio Player (DEB)** fra Mint-menuen. Alternativt kan du køre `sudo apt install ./wiimplay-home_0.16.6-1_all.deb` fra downloadmappen. Python, Tk, Pillow, Mutagen og mpv installeres som afhængigheder; proceslinjeikon og træk og slip kræver valgfrie pakker.
+Hent `wiimplay-home_0.16.7-1_all.deb` fra mappen [packages](packages/). Luk den gamle app, dobbeltklik på DEB-filen og vælg Installer pakke. Start **Home Audio Player (DEB)** fra Mint-menuen. Alternativt kan du køre `sudo apt install ./wiimplay-home_0.16.7-1_all.deb` fra downloadmappen. Python, Tk, Pillow, Mutagen og mpv installeres som afhængigheder; proceslinjeikon og træk og slip kræver valgfrie pakker.
 
 Vælg en WiiM-enhed eller Denne pc øverst, og vælg derefter Radio eller Musik på pc. Under Indstillinger kan du vælge sprog, farvetema og søge efter opdateringer. Se [udgivelsesvejledningen](GITHUB-UDGIVELSE.md) for GitHub.
 

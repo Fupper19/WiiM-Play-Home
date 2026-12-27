@@ -4,8 +4,9 @@
 
 *unofficial controller for wiim devices*
 
-**Version 0.16.6 · Unofficial desktop music controller · GPL-3.0-or-later**
+**Version 0.16.7 · Unofficial desktop music controller · GPL-3.0-or-later**
 
+DLNA playback now continues through the selected folder. Keep the controller running. Use Stop in the app to cancel automatic advance.
 DLNA Previous and Next follow the selected folder in server order, skipping subfolders. The same list works in Home, fullscreen and the mini player.
 DLNA playback displays track or folder art from the server. DLNA and PC music share a switch for online artwork searches using artist and title.
 Fullscreen (F11) now includes Previous, Play/Pause, Next track and Stop below the visualization.
@@ -24,10 +25,10 @@ Control WiiM devices and listen to your music on Linux Mint. An independent comm
 
 ## Download and installation
 
-Download [Home Audio Player 0.16.6 for Linux Mint](https://github.com/Fupper19/WiiM-Play-Home/releases/download/v0.16.6/wiimplay-home_0.16.6-1_all.deb). On Linux Mint, close the previous version, double-click `wiimplay-home_0.16.6-1_all.deb` and select Install. Open **Home Audio Player (DEB)** from the application menu. Alternatively, in the download directory:
+Download [Home Audio Player 0.16.7 for Linux Mint](https://github.com/Fupper19/WiiM-Play-Home/releases/download/v0.16.7/wiimplay-home_0.16.7-1_all.deb). On Linux Mint, close the previous version, double-click `wiimplay-home_0.16.7-1_all.deb` and select Install. Open **Home Audio Player (DEB)** from the application menu. Alternatively, in the download directory:
 
 ```bash
-sudo apt install ./wiimplay-home_0.16.6-1_all.deb
+sudo apt install ./wiimplay-home_0.16.7-1_all.deb
 ```
 
 The package contains architecture-independent Python code; dependencies must be available for your distribution and architecture. The main dependencies are Python 3.10+, Tk, Pillow, Mutagen, mpv, iproute2, pulseaudio-utils, NumPy and CA certificates. GTK3/PyGObject and tkdnd are optional for the tray and drag-and-drop. Linux Mint with X11 is the intended environment. Settings and favorites are stored per user. If you also installed the old user-local version, choose the DEB launcher.

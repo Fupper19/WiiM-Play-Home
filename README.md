@@ -5,12 +5,14 @@ Choose the edition for your device.
 | Platform | Version | Download and documentation |
 | --- | --- | --- |
 | [Android](android/) | 1.3 | **[Download the Android APK](https://github.com/Fupper19/WiiM-Play-Home/releases/download/android-1.3-beta9/Home-Audio-Player-Android-1.3-beta9.apk)** · [Installation](android/README.md) |
-| [Linux Mint](linux/) | 0.16.6 | **[Download the Linux DEB](https://github.com/Fupper19/WiiM-Play-Home/releases/download/v0.16.6/wiimplay-home_0.16.6-1_all.deb)** · [Dansk vejledning](linux/README-DANSK.md) · [Changes](linux/CHANGES.md) |
+| [Linux Mint](linux/) | 0.16.7 | **[Download the Linux DEB](https://github.com/Fupper19/WiiM-Play-Home/releases/download/v0.16.7/wiimplay-home_0.16.7-1_all.deb)** · [Dansk vejledning](linux/README-DANSK.md) · [Changes](linux/CHANGES.md) |
 
 ## Download counters / Downloadtællere
 
 | File / Fil | Downloads |
 | --- | --- |
+| Linux Mint 0.16.7 (DEB) | [![Linux DEB downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/v0.16.7/wiimplay-home_0.16.7-1_all.deb?label=DEB&color=2e9f80)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/v0.16.7) |
+| Linux 0.16.7 (complete ZIP) | [![Linux ZIP downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/v0.16.7/Home-Audio-Player-0.16.7-GitHub.zip?label=ZIP&color=2e9f80)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/v0.16.7) |
 | Linux Mint 0.16.6 (DEB) | [![Linux DEB downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/v0.16.6/wiimplay-home_0.16.6-1_all.deb?label=DEB&color=2e9f80)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/v0.16.6) |
 | Linux 0.16.6 (complete ZIP) | [![Linux ZIP downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/v0.16.6/Home-Audio-Player-0.16.6-GitHub.zip?label=ZIP&color=2e9f80)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/v0.16.6) |
 | Linux Mint 0.13.1 (DEB) | [![Linux DEB downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/v0.13.1/wiimplay-home_0.13.1-1_all.deb?label=DEB&color=2e9f80)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/v0.13.1) |

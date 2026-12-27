@@ -1,6 +1,6 @@
 # Home Audio Player 0.16.6 (uofficiel Linux-udgave)
 
-[Hent installationspakken til Linux Mint](https://raw.githubusercontent.com/Fupper19/WiiM-Play-Home/main/linux/packages/wiimplay-home_0.16.6-1_all.deb) · [Installationsvejledning](#anbefalet-installation-med-deb)
+[Hent installationspakken til Linux Mint](https://github.com/Fupper19/WiiM-Play-Home/releases/download/v0.16.6/wiimplay-home_0.16.6-1_all.deb) · [Installationsvejledning](#anbefalet-installation-med-deb)
 
 ## Nyt i 0.16.6
 

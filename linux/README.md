@@ -24,7 +24,7 @@ Control WiiM devices and listen to your music on Linux Mint. An independent comm
 
 ## Download and installation
 
-Download [Home Audio Player 0.16.6 for Linux Mint](https://raw.githubusercontent.com/Fupper19/WiiM-Play-Home/main/linux/packages/wiimplay-home_0.16.6-1_all.deb). On Linux Mint, close the previous version, double-click `wiimplay-home_0.16.6-1_all.deb` and select Install. Open **Home Audio Player (DEB)** from the application menu. Alternatively, in the download directory:
+Download [Home Audio Player 0.16.6 for Linux Mint](https://github.com/Fupper19/WiiM-Play-Home/releases/download/v0.16.6/wiimplay-home_0.16.6-1_all.deb). On Linux Mint, close the previous version, double-click `wiimplay-home_0.16.6-1_all.deb` and select Install. Open **Home Audio Player (DEB)** from the application menu. Alternatively, in the download directory:
 
 ```bash
 sudo apt install ./wiimplay-home_0.16.6-1_all.deb

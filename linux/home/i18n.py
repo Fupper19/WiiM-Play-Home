@@ -551,3 +551,35 @@ Musik|Musik|Musik'''.splitlines():
 def tr(text):
     if LANGUAGE=='da': return text
     return {'de':DE,'sv':SV}.get(LANGUAGE,{}).get(text,EN.get(text,text))
+
+EN['Hent logoer automatisk']='Download logos automatically'
+DE['Hent logoer automatisk']='Logos automatisch laden'
+SV['Hent logoer automatisk']='Hämta logotyper automatiskt'
+EN.update({'Systemlyd':'System volume','Systemlyd ikke tilgængelig':'System volume unavailable'})
+DE.update({'Systemlyd':'Systemlautstärke','Systemlyd ikke tilgængelig':'Systemlautstärke nicht verfügbar'})
+SV.update({'Systemlyd':'Systemvolym','Systemlyd ikke tilgængelig':'Systemvolym saknas'})
+EN.update({'PC · FREKVENSSPEKTRUM':'PC · FREQUENCY SPECTRUM','LYDGRAFIK':'VISUALIZER','ANIMATION':'ANIMATION'})
+DE.update({'PC · FREKVENSSPEKTRUM':'PC · FREQUENZSPEKTRUM','LYDGRAFIK':'VISUALISIERUNG'})
+SV.update({'PC · FREKVENSSPEKTRUM':'PC · FREKVENSSPEKTRUM','LYDGRAFIK':'LJUDGRAFIK'})
+for key,en,de,sv in [
+    ('Søjler','Bars','Balken','Staplar'),('Spejl','Mirror','Spiegel','Spegel'),
+    ('Bølger','Waves','Wellen','Vågor'),('Lysprikker','Dots','Lichtpunkte','Ljuspunkter'),
+    ('Fuldskærm','Fullscreen','Vollbild','Helskärm'),
+    ('Luk fuldskærm','Exit fullscreen','Vollbild beenden','Avsluta helskärm'),
+    ('Hent sanginfo og covers via DR, iTunes og MusicBrainz','Find songs and artwork via DR, iTunes and MusicBrainz','Titel und Cover über DR, iTunes und MusicBrainz','Låtar och omslag via DR, iTunes och MusicBrainz')]:
+    EN[key]=en
+    DE[key]=de
+    SV[key]=sv
+EN.update({'Afventer kunstner og sangtitel …':'Waiting for artist and title …','Onlineopslag er slået fra':'Online lookup is off','Søger efter albumcover …':'Looking for artwork …','Intet matchende cover · prøver igen':'No matching cover · retrying','Coveropslag mislykkedes · prøver igen':'Cover lookup failed · retrying'})
+EN['Find manglende covers online med kunstner og titel']='Find missing covers online by artist and title'
+DE['Find manglende covers online med kunstner og titel']='Fehlende Cover online nach Interpret und Titel suchen'
+SV['Find manglende covers online med kunstner og titel']='Sök efter saknade omslag online med artist och titel'
+for key,en,de,sv in [
+    ('⏭ Næste sang','⏭ Next track','⏭ Nächster Titel','⏭ Nästa låt'),
+    ('⏮ Forrige','⏮ Previous','⏮ Zurück','⏮ Föregående'),
+    ('▶ Afspil','▶ Play','▶ Abspielen','▶ Spela'),
+    ('Ⅱ Pause','Ⅱ Pause','Ⅱ Pause','Ⅱ Paus'),
+    ('■ Stop','■ Stop','■ Stopp','■ Stopp')]:
+    EN[key]=en
+    DE[key]=de
+    SV[key]=sv

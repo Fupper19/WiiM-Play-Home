@@ -1,30 +1,14 @@
-# Udgivelse af Home Audio Player 0.13.1
+# Home Audio Player 0.16.6 på GitHub
 
-Repository: `Fupper19/WiiM-Play-Home` (navnet er indbygget i appens opdateringsfunktion).
+Linux-koden ligger under [linux](https://github.com/Fupper19/WiiM-Play-Home/tree/main/linux). Installationspakken og kildearkivet ligger i [packages](packages/). Udgivelsen har tagget [v0.16.6](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/v0.16.6).
 
-## Før offentliggørelse
+## Kontrol af pakken
 
-Det gamle WiiM-logo er erstattet af appens nye logo. Kontroller fortsat rettighederne til eventuelle tredjepartsbilleder. GPL-licensen omfatter ikke automatisk varemærker eller tredjepartslogoer. Appen er uofficiel. Bevar LICENSE, den oprindelige kildekode, kreditering og ændringshistorik. Skærmbillederne viser simuleret afspilning.
+Kør i linux/packages på den version, filerne stammer fra.
 
-## 1. Repository (oprettet)
+```bash
+sha256sum -c SHA256SUMS
+dpkg-deb -f wiimplay-home_0.16.6-1_all.deb Package Version Architecture
+```
 
-Repositoryet er https://github.com/Fupper19/WiiM-Play-Home. Beskrivelse: `Unofficial WiiM controller for Linux Mint with radio, local music, multiroom and PC playback.` README og licens er inkluderet.
-
-## 2. Upload filerne
-
-Udpak GitHub-ZIP-filen. Upload indholdet af mappen (ikke selve ZIP-filen), så README.md og LICENSE ligger i roden. Mapper som home, docs, packages og ui skal beholde deres struktur. Via web: åbn [Upload files](https://github.com/Fupper19/WiiM-Play-Home/upload/main), træk alle udpakkede filer og mapper ind, og vælg Commit changes. Med Git: klon det eksisterende repository, kopiér alle udpakkede filer (inklusive .gitignore) ind i klonen uden at overskrive .git, og kør `git add .`, `git commit -m "Publish Home Audio Player 0.13.1"`, `git push`.
-
-## 3. Opret en release
-
-Gå til Releases → Draft a new release. Opret tag `v0.13.1` fra main. Titel: `Home Audio Player 0.13.1`. Indsæt releasebeskrivelsen fra RELEASE-NOTES.md og vedhæft disse tre filer fra packages:
-
-- `wiimplay-home_0.13.1-1_all.deb`
-- `wiimplay-home-0.13.1.tar.gz`
-- `SHA256SUMS`
-
-Markér den som en almindelig stabil release (ikke prerelease), og tryk Publish release, når rettighederne til billederne er afklaret.
-
-## 4. Opdateringsfunktionen
-
-Fremtidige stabile releases skal følge samme navngivning: eksempelvis tag `v0.14.0` og vedhæftet `wiimplay-home_0.14.0-1_all.deb`. Det er ikke tilstrækkeligt at lægge en DEB i repositoryet; den skal være vedhæftet en GitHub Release. Under Indstillinger → Søg efter opdateringer åbner appen den nyere DEB til download. Installationen sker med pakkeinstallationsprogrammet. Version 0.13.1 vil ikke foreslå sig selv som opdatering.
-
+Appens opdateringsfunktion leder efter en stabil GitHub-udgivelse med et versionsnummer som v0.16.6 og den tilhørende DEB-fil. Versionsnummeret i pakken skal passe til tagget. Bevar projektets licens, logooplysninger og kreditering ved nye udgivelser.

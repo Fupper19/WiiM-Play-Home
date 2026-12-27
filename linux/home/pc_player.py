@@ -69,7 +69,7 @@ class PCPlayer:
             self.stop()
             return {'state':'stopped','ended':code==0,'error':None if code==0 else f'mpv kunne ikke afspille lydkilden (kode {code})'}
         changes=list(self.pending.items())
-        properties=['pause','core-idle','time-pos','duration','metadata','audio-codec-name','audio-bitrate','audio-params']
+        properties=['pause','core-idle','time-pos','duration','metadata','audio-codec-name','audio-bitrate','audio-params','media-title']
         replies=self.request([['set_property',k,v] for k,v in changes]+[['get_property',k] for k in properties])
         for i,(k,v) in enumerate(changes,1):
             if replies.get(i,{}).get('error')=='success': self.pending.pop(k,None)
@@ -89,3 +89,23 @@ class PCPlayer:
                 pass
         if self.directory:
             self.directory.cleanup(); self.directory=None
+
+
+def system_volume(volume=None, mute=None):
+    """Read or update the desktop default output through PulseAudio/PipeWire."""
+    import os
+    import re
+    def run(action, *args):
+        return subprocess.check_output(
+            ['pactl', action, '@DEFAULT_SINK@', *args], text=True,
+            env=dict(os.environ, LC_ALL='C'), stderr=subprocess.DEVNULL,
+            timeout=1.2)
+    if volume is not None:
+        run('set-sink-volume', f'{max(0,min(100,int(volume)))}%')
+    if mute is not None:
+        run('set-sink-mute', '1' if mute else '0')
+    levels=re.findall(r'(\d+)%',run('get-sink-volume'))
+    state=run('get-sink-mute').strip().split()[-1]
+    if not levels or state not in ('yes','no'):
+        raise ValueError('pactl')
+    return max(map(int,levels)),state=='yes'

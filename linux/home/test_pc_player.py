@@ -17,7 +17,7 @@ class BackendTests(unittest.TestCase):
         def serve():
             conn,_=server.accept()
             with conn,conn.makefile('rb') as f:
-                for _ in range(9):
+                for _ in range(10):
                     q=json.loads(f.readline()); captured.append(q['command']); key=q['command'][1]; result={'request_id':q['request_id'],'error':'success','data':{'core-idle':False,'pause':False,'time-pos':2.5,'duration':5}.get(key)}; conn.sendall(json.dumps(result).encode()+b'\n')
         thread=threading.Thread(target=serve,daemon=True); thread.start()
         p.set('volume',41); result=p.poll(); thread.join(1)

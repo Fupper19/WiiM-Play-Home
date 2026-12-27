@@ -18,14 +18,22 @@ fi
 if ! dpkg-query -W -f='${Status}' tkdnd 2>/dev/null | grep -q "install ok installed"; then
   sudo apt-get install -y tkdnd || printf "Drag and drop is optional.\n"
 fi
+if ! command -v parec >/dev/null 2>&1 || ! /usr/bin/python3 -c "import numpy" 2>/dev/null; then
+  sudo apt-get update
+  sudo apt-get install -y pulseaudio-utils python3-numpy
+fi
 base="$HOME/.local/share/wiimplay-home"
 mkdir -p "$base" "$HOME/.local/bin" "$HOME/.local/share/applications"
 install -m 755 home/wiimhome.py "$base/wiimhome.py"
 install -m 644 home/local_music.py "$base/local_music.py"
+install -m 644 home/nowplaying.py "$base/nowplaying.py"
+install -m 644 home/spectrum.py "$base/spectrum.py"
 install -m 644 home/pc_player.py "$base/pc_player.py"
 install -m 644 home/i18n.py "$base/i18n.py"
 install -m 644 home/extras.py "$base/extras.py"
 install -m 755 home/tray.py "$base/tray.py"
+mkdir -p "$base/logos"
+install -m 644 home/logos/*.png "$base/logos/"
 install -m 644 home/wiim_logo.png "$base/wiim_logo.png"
 install -m 644 LICENSE "$base/LICENSE"
 install -m 644 README-DANSK.md CHANGES.md "$base/"

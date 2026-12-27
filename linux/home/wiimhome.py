@@ -11,12 +11,14 @@ from tkinter import ttk, messagebox, simpledialog, filedialog
 from concurrent.futures import ThreadPoolExecutor
 from local_music import MusicServer, audio_files, folder_files, route_address, AUDIO_TYPES, duration_ms
 
-from pc_player import PCPlayer
+from spectrum import Spectrum
+from pc_player import PCPlayer, system_volume
 from i18n import tr, set_language, LANGUAGES
 import i18n
+import nowplaying
 from extras import THEMES, latest_release, dropped_audio, radio_backup, folder_cover, REPO
 
-VERSION = '0.13.1'
+VERSION = '0.16.6'
 SIDEBAR_WIDTH = 240
 MAIN_ART_SIZE = 328
 PC_OUTPUT = 'Denne pc – højttalere / hovedtelefoner'
@@ -110,6 +112,7 @@ def radio_country(name):
     return COUNTRIES.get(STATION_COUNTRY.get(name,''),'')
 
 def radio_description(name):
+    if name not in STATION_COUNTRY: return tr("Radio")
     return tr('Dansk radio') if STATION_COUNTRY.get(name)=='DK' else 'Radio • '+tr(radio_country(name))
 
 def find_radio(query='', country='Alle lande'):
@@ -319,7 +322,7 @@ def describe(loc):
             if localtag(sl.tag)!='serviceList': continue
             for s in sl:
                 typ=child(s,'serviceType'); services[typ]=U.urljoin(base,child(s,'controlURL'))
-        yield {'name':child(d,'friendlyName','Ukendt'),'model':child(d,'modelName'),'maker':child(d,'manufacturer'),'type':child(d,'deviceType'),'ip':U.urlsplit(loc).hostname,'services':services}
+        yield {'base':base,'name':child(d,'friendlyName','Ukendt'),'model':child(d,'modelName'),'maker':child(d,'manufacturer'),'type':child(d,'deviceType'),'ip':U.urlsplit(loc).hostname,'services':services}
 
 def renderer_from_ip(ip, info):
     services={}; model=info.get('project') or info.get('model') or 'WiiM'
@@ -423,7 +426,7 @@ def soap(device, service, action, args):
     for k,v in args.items(): ET.SubElement(act,k).text=str(v)
     return ET.fromstring(fetch(url,ET.tostring(env,encoding='utf-8',xml_declaration=True),{'Content-Type':'text/xml; charset="utf-8"','SOAPAction':'"'+typ+'#'+action+'"'}))
 
-def browse(server,oid):
+def browse(server,oid,with_art=False):
     result=[]; start=0
     while True:
         root=soap(server,'ContentDirectory','Browse',{'ObjectID':oid,'BrowseFlag':'BrowseDirectChildren','Filter':'*','StartingIndex':start,'RequestedCount':100,'SortCriteria':''})
@@ -431,8 +434,32 @@ def browse(server,oid):
         if vals.get('Result'):
             for x in ET.fromstring(vals['Result']):
                 folder=localtag(x.tag)=='container'; title=child(x,'title','Ukendt'); artist=child(x,'artist')
-                resources=[r.text for r in x if localtag(r.tag)=='res' and r.text and U.urlsplit(r.text).scheme in ('http','https') and ('audio/' in r.get('protocolInfo','') or child(x,'class').startswith('object.item.audioItem'))]
-                if folder or resources: result.append((title,artist,folder,x.get('id',''),resources[0] if resources else ''))
+                artist=artist or child(x,'creator')
+                base=server.get('base') or next((v for k,v in server.get('services',{}).items() if ':ContentDirectory:' in k),'')
+                audio=[]; images=[]; covers=[]
+                for r in x:
+                    tag=localtag(r.tag)
+                    if not r.text or tag not in ('albumArtURI','res'): continue
+                    mime=r.get('protocolInfo','').lower()
+                    if tag=='albumArtURI': covers.append(r.text.strip())
+                    elif 'image/' in mime: images.append(r.text.strip())
+                    elif 'audio/' in mime or child(x,'class').startswith('object.item.audioItem'):
+                        link=U.urljoin(base,r.text.strip())
+                        if U.urlsplit(link).scheme in ('http','https'): audio.append(link)
+                if folder or audio:
+                    url=audio[0] if audio else ''
+                    item=(title,artist,folder,x.get('id',''),url)
+                    if with_art:
+                        links=[]
+                        for raw in covers+images:
+                            for origin in (base,url):
+                                try:
+                                    link=U.urljoin(origin,raw).replace(' ','%20')
+                                    parts=U.urlsplit(link)
+                                    if parts.scheme in ('http','https') and parts.hostname and not parts.username and link not in links: links.append(link)
+                                except ValueError: continue
+                        item+=(child(x,'album'),tuple(links))
+                    result.append(item)
         start+=count
         if not count or start>=total or start>=5000: break
     return result
@@ -482,24 +509,41 @@ def room_volume(ip, value):
     if str(info.get('volume_control',''))=='1': raise RuntimeError(tr('Fast lydstyrke'))
     checked(ip,'setPlayerCmd:vol:'+str(value))
 
+DR_LOGOS = dict(zip((st[0] for st in DANISH_RADIO[:8]),
+                    ('DR_P1','DR_P2','DR_P3','DR_P4','DR_P4','DR_P5','DR_P6_Beat','DR_P8')))
+LOGO_DIR = Path(__file__).with_name('logos')
+LOGO_HEADERS = {'User-Agent':'HomeAudioPlayer/'+VERSION+' (Linux; github.com/Fupper19/WiiM-Play-Home)'}
+
+class NoLogoRedirect(R.HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs): return None
+
+def download_logo(icon):
+    parts=U.urlsplit(icon)
+    host=parts.hostname
+    if parts.scheme!='https' or not host or parts.port not in (443,None) or parts.username is not None:
+        raise ValueError('HTTPS')
+    addresses=socket.getaddrinfo(host,443,type=socket.SOCK_STREAM)
+    if not addresses or not all(ipaddress.ip_address(a[4][0]).is_global for a in addresses):
+        raise ValueError('IP')
+    with R.build_opener(NoLogoRedirect()).open(R.Request(icon,headers=LOGO_HEADERS),timeout=5) as response:
+        raw=response.read(2_000_001)
+    if len(raw)>2_000_000: raise ValueError(tr('Billedet er for stort'))
+    return image_bytes(raw)
+
 def public_logo_for_station(name,url):
-    # Explicit user action only; match exact stream URL, never guess from station name.
-    raw=fetch('https://de1.api.radio-browser.info/json/stations/byurl?'+U.urlencode({'url':url}),headers={'User-Agent':'WiiM-Play-Home/0.9.0'},timeout=8)
-    rows=json.loads(raw)
-    for row in rows:
-        icon=row.get('favicon','')
-        if row.get('countrycode')!=STATION_COUNTRY.get(name) or url not in (row.get('url'),row.get('url_resolved')) or U.urlsplit(icon).scheme!='https': continue
-        # Only external public addresses, not a local service.
-        host=U.urlsplit(icon).hostname
-        if not host or not all(ipaddress.ip_address(a[4][0]).is_global for a in socket.getaddrinfo(host,443,type=socket.SOCK_STREAM)): continue
-        try:
-            class NoRedirect(R.HTTPRedirectHandler):
-                def redirect_request(self,*args,**kwargs): return None
-            with R.build_opener(NoRedirect()).open(R.Request(icon,headers={'User-Agent':'WiiM-Play-Home/0.9.0'}),timeout=8) as response:
-                raw=response.read(2_000_001)
-            if len(raw)>2_000_000: raise ValueError(tr('Billedet er for stort'))
-            return image_bytes(raw)
-        except Exception: continue
+    country=STATION_COUNTRY[name]
+    seen=set()
+    for endpoint,params in [('byurl',{'url':url}),('search',{'countrycode':country,'name':name,'nameExact':'true','limit':12})]:
+        rows=json.loads(fetch('https://de1.api.radio-browser.info/json/stations/'+endpoint+'?'+U.urlencode(params),
+                              headers=LOGO_HEADERS,timeout=5,limit=500_000))
+        for row in rows:
+            if row.get('countrycode')!=country: continue
+            if url not in (row.get('url'),row.get('url_resolved')) and str(row.get('name','')).strip().casefold()!=name.casefold(): continue
+            icon=row.get('favicon')
+            if not icon or icon in seen or len(seen)>=3: continue
+            seen.add(icon)
+            try: return download_logo(icon)
+            except Exception: continue
     raise ValueError(tr('Intet egnet kataloglogo fundet; vælg evt. et billede selv'))
 
 def image_bytes(raw):
@@ -512,9 +556,30 @@ class App:
     def __init__(self,root):
         self.root=root; self.cfg=load(); set_language(self.cfg.get('language','da')); self.ip=None; self.devices={}; self.servers=[]; self.server=None; self.path=[]; self.items=[]; self.status={}; self.art_url=''; self.art=None; self.busy=False; self.generation=0; self.jobs=ThreadPoolExecutor(max_workers=4); self.events=queue.Queue(); self.polling=False; self.closed=False
         self.group_busy=False; self.group_snapshot=None; self.renderers={}; self.scanning=False; self.radio_current=None; self.radio_pending=None; self.radio_request=0; self.station_icons={}; self.cover_station=None; self.volume_revision=0; self.volume_timer=None; self.volume_pending=None; self.volume_inflight=False; self.volume_sync=False; self.volume_dragging=False; self.volume_known=False; self.fixed_volume=False
+        self.full=None
+        self.song_info=('','')
+        self.dr_station=None
+        self.dr_busy=False
+        self.dr_next=0
+        self.dr_data=None
+        self.cover_retry=0
+        self.album_image=None
+        self.graphics=[tr(x) for x in ('Søjler','Spejl','Bølger','Lysprikker')]
+        self.graph=max(0,min(3,num(self.cfg.get('graph'),0)))
+        self.online_covers=tk.BooleanVar(value=self.cfg.get('online_covers',True))
+        self.root.bind('<F11>',self.toggle_full)
+        self.spectrum=Spectrum(); self.bands=None
         self.playback='unknown'; self.wave_timer=None; self.wave_phase=0; self.quick_radio_marks={}; self.active_station=None
+        self.chosen_url=None
         self.radio_album_url=''; self.radio_album_art=None; self.quick_logo_labels={}; self.tray=None; self.tray_ready=False; self.offline_since=0; self.last_reconnect=0; self.eq_device=None; self.room_busy=False; self.history_key=None; self.logo_refs=[]
         self.pc_mode=False; self.pc=PCPlayer(); self.pc_source=None; self.pc.volume=max(0,min(100,num(self.cfg.get('pc_volume'),35))); self.pc_loop=4
+        self.dlna_track=None
+        self.pc_art_token=object()
+        self.pc_art_image=None
+        self.pc_art_pending=False
+        self.pc_art_retry=0
+        self.pc_art_query=None
+        self.local_lookup=tk.BooleanVar(value=self.cfg.get('local_lookup',self.cfg.get('online_covers',True)))
         self.local_cover_key=None; self.local_files=[]; self.local_server=None; self.local_titles={}; self.local_busy=False
         self.local_queue=[]; self.local_urls=[]; self.local_index=None; self.local_auto=False; self.local_seen=False; self.local_position=(0,0); self.local_grace=0; self.local_loop=4; self.reset_local_end()
         self.mini=None; self.mini_timer=None; self.mini_art=None; self.mini_art_source=None; self.mini_geometry=None
@@ -548,6 +613,7 @@ class App:
         self.library=self.pages['dlna']; self.radio=self.pages['radio']; self.presets=self.pages['favorites']; self.settings=self.pages['sound']
         self.build_player(); self.build_local_music(); self.build_library(); self.build_radio(); self.build_presets(); self.build_settings(); self.build_device_page(); self.build_language_settings(); self.build_multiroom(); self.build_pro(); self.build_extras(); self.show_page('home')
         if self.cfg.get('output')=='pc': self.select_pc()
+        self.root.after(1800,self.start_logos)
         self.root.after(70,self.drain); self.root.after(300,self.scan); self.root.after(500,self.pc_tick); self.root.after(1200,self.poll); self.root.after(12000,self.auto_group_refresh); self.root.after(30000,self.reconnect_tick)
     def open_mini(self):
         if self.mini is not None:
@@ -604,7 +670,7 @@ class App:
         self.cancel_mini_timer()
         if self.mini is not None:
             self.mini_geometry=self.mini.geometry(); self.cfg['mini_geometry']=self.mini_geometry; self.volume_dragging=False; self.mini.destroy(); self.mini=None; self.mini_art=None; self.mini_art_source=None; self.save()
-        self.root.deiconify(); self.root.lift(); self.root.after_idle(self.fit_home)
+        self.root.deiconify(); self.root.lift(); self.fit_home()
     def refresh_mini(self):
         self.mini_timer=None
         if self.closed or self.mini is None: return
@@ -617,6 +683,9 @@ class App:
         self.mini_play.config(text='Ⅱ' if self.playback=='playing' else '▶'); self.mini_mute.config(text=tr('Lyd til') if str(self.status.get('mute'))=='1' else tr('Lyd fra'))
         online=bool(self.pc_mode or (self.ip and self.header_status.cget('text')==tr('●  Forbundet')))
         for widget in (self.mini_prev,self.mini_play,self.mini_next,self.mini_stop,self.mini_mute): widget.state(['!disabled'] if online else ['disabled'])
+        if self.dlna_track and online:
+            for delta,button in ((-1,self.mini_prev),(1,self.mini_next)):
+                button.state(['disabled'] if self.dlna_target(delta) is None else ['!disabled'])
         for widget in (self.mini_vol,self.mini_minus,self.mini_plus): widget.state(['!disabled'] if online and self.vol.instate(['!disabled']) else ['disabled'])
         self.mini_voltext.config(text=self.voltext.cget('text') if online else '—')
         note=self.volume_hint.cget('text') if self.fixed_volume else (self.note.cget('text') if str(self.note.cget('text')).startswith('Fejl:') else '')
@@ -640,16 +709,17 @@ class App:
         style.configure('TButton',background='#202d2f',padding=(8,4),width=0,borderwidth=1,relief='flat'); style.map('TButton',background=[('pressed','#286155'),('active','#29463f')],foreground=[('disabled','#72817f')])
         style.configure('Nav.TButton',background='#101719',anchor='w',font=('Sans',12),padding=(12,9)); style.map('Nav.TButton',background=[('active','#223c37')]); style.configure('ActiveNav.TButton',background=self.accent_dark,foreground='#e5fff7',anchor='w',font=('Sans',12,'bold'),padding=(12,9)); style.map('ActiveNav.TButton',background=[('active','#2c6e5e')])
         style.configure('Accent.TButton',background=mint,foreground='#06231c',font=('Sans',12,'bold'),padding=(7,4)); style.map('Accent.TButton',background=[('active',self.accent_light),('pressed','#3dc7aa')],foreground=[('active','#06231c')]); style.configure('Play.TButton',background=mint,foreground='#06231c',font=('Sans',18,'bold'),padding=(12,3)); style.map('Play.TButton',background=[('active',self.accent_light)])
+        style.configure('Radio.Treeview',rowheight=56)
         style.configure('Treeview',background='#162123',fieldbackground='#162123',rowheight=34); style.map('Treeview',background=[('selected',self.accent_dark)],foreground=[('selected',fg)]); style.configure('Treeview.Heading',background='#263436',foreground=fg,font=('Sans',11,'bold'),padding=6)
         style.configure('TNotebook',background=bg,borderwidth=0); style.configure('TNotebook.Tab',padding=(16,8),background='#202d2f'); style.map('TNotebook.Tab',background=[('selected',self.accent_dark)]); style.configure('TCombobox',fieldbackground='#202b2c',arrowcolor=mint); style.map('TCombobox',fieldbackground=[('readonly','#202b2c')],foreground=[('readonly',fg)]); style.configure('Horizontal.TScale',background=mint,troughcolor='#344444',bordercolor=card,lightcolor=mint,darkcolor=mint); style.configure('TEntry',insertcolor=fg,padding=6)
         style.configure('Vertical.TScrollbar',background='#34524e',troughcolor='#10191b',arrowcolor=self.accent,bordercolor='#10191b',lightcolor='#34524e',darkcolor='#34524e')
         self.root.option_add('*TCombobox*Listbox.background','#202b2c'); self.root.option_add('*TCombobox*Listbox.foreground',fg)
     def fit_home(self,event=None):
         width=self.home_canvas.winfo_width(); height=max(self.home_canvas.winfo_height(),self.player.winfo_reqheight())
-        self.home_canvas.itemconfigure(self.home_window,width=width,height=height); self.home_canvas.configure(scrollregion=(0,0,width,height))
+        self.home_canvas.itemconfigure(self.home_window,width=width,height=0); self.home_canvas.configure(scrollregion=(0,0,width,height))
     def show_page(self,key):
         self.pages[key].tkraise(); self.current_page=key
-        if key=='home': self.root.after_idle(self.fit_home)
+        if key=='home': self.fit_home()
         if key=='multiroom': self.refresh_group()
         for k,b in self.nav.items(): b.configure(style='ActiveNav.TButton' if k==key else 'Nav.TButton')
     def connection(self,state):
@@ -781,6 +851,7 @@ class App:
             +'\nCopyright (C) 2024 ShumaTech\n'+tr(CONTRIBUTORS)+tr('\n\nLicens: ')+tr(LICENSE_NAME)
             +'\n'+UPSTREAM+tr('\n\nDen originale kildekode og licens følger med kildepakken.\nProgrammet leveres uden garanti og er ikke tilknyttet WiiM/Linkplay.'), parent=self.root)
     def close(self):
+        if self.full is not None: self.exit_full()
         self.closed=True; self.pc.stop(); self.stop_local_server(); self.stop_tray(); self.cancel_mini_timer(); self.stop_wave(); self.jobs.shutdown(wait=False,cancel_futures=True); self.root.destroy()
     def save(self):
         try: CFG.parent.mkdir(parents=True,exist_ok=True); CFG.write_text(json.dumps(self.cfg,ensure_ascii=False,indent=2))
@@ -854,13 +925,60 @@ class App:
         self.set_playback('stopped'); self.play_button.config(text='▶'); self.track.config(text=tr('Vælg musik eller radio')); self.artist.config(text=tr('Afspilning på denne pc')); self.quality.config(text=''); self.progress.configure(to=1); self.progress.set(0); self.times.config(text='0:00 / 0:00'); self.art=None; self.art_url=''; self.cover.config(image='',text='♫'); self.show_radio_album(''); self.history_key=None
         self.note.config(text=tr('Lydudgang: Denne pc. WiiM-afspilning kan fortsætte separat.'))
 
+        self.system_ready=False
+        self.system_busy=False
+        self.system_changes={}
+        self.system_retry=0
+        self.refresh_system_volume()
+
+    def refresh_system_volume(self):
+        if self.closed or not self.pc_mode or self.system_busy: return
+        if not self.system_changes and (self.volume_dragging or time.monotonic()<self.system_retry): return
+        gen=self.generation
+        changes,self.system_changes=self.system_changes,{}
+        self.system_busy=True
+
+        def finish(result):
+            if self.closed or gen!=self.generation or not self.pc_mode: return
+            self.system_busy=False
+            if self.system_changes:
+                self.refresh_system_volume()
+                return
+            if result is None:
+                self.system_retry=time.monotonic()+4
+                self.volume_hint.config(text=tr('Systemlyd ikke tilgængelig'))
+                return
+            if self.volume_dragging: return
+            level,muted=result
+            if not self.system_ready:
+                # Keep the existing stream gain unchanged if playback already began.
+                # New streams use unity gain, with volume applied only at the sink.
+                self.system_ready=True
+                self.pc.volume=100
+                if self.pc.mute and self.pc.process is not None:
+                    self.system_ready=False
+                    self.pc.volume=max(0,min(100,num(self.cfg.get('pc_volume'),35)))
+                    return
+                self.pc.mute=False
+            self.system_retry=0
+            self.volume_hint.config(text=tr('Systemlyd'))
+            self.sync_volume(min(100,level))
+            if level>100: self.voltext.config(text=f'{level} %')
+            self.status['mute']=str(int(muted))
+            self.mute.config(text=tr('Slå lyd til') if muted else tr('Slå lyd fra'))
+
+        self.submit(lambda:system_volume(**changes) if self.pc_mode and self.generation==gen and not self.closed else None,
+                    finish,lambda _:finish(None))
+
     def pc_start(self,source,station=None):
         try: self.pc.start(source)
         except (OSError,RuntimeError) as e:
             self.pc_source=None; self.set_playback('stopped'); self.error(e); return False
+        self.reset_pc_art()
         self.local_cover_key=None; self.pc_source=source; self.radio_current=station; self.active_station=None; self.cover_station=None; self.art=None; self.art_url=''; self.show_radio_album('')
         if station: self.show_station(station); self.track.config(text=station); self.artist.config(text=radio_description(station))
         else: self.cover.config(image='',text='♫'); self.track.config(text=Path(source).stem if isinstance(source,Path) else 'Musikstream'); self.artist.config(text=tr('Afspilning på denne pc'))
+        if self.dlna_track and self.dlna_track['url']==source: self.start_dlna(self.dlna_track)
         self.quality.config(text=''); self.progress.configure(to=1); self.progress.set(0); self.times.config(text='0:00 / 0:00'); self.history_key=None; self.set_playback('buffering'); self.play_button.config(text='▶'); self.note.config(text=tr('Afspiller på denne pc …')); return True
 
     def pc_play_track(self,index):
@@ -897,6 +1015,13 @@ class App:
                 self.pc.paused=not self.pc.paused; self.pc.set('pause',self.pc.paused)
             return
         if cmd.startswith('mute:'):
+            if self.system_ready:
+                muted=cmd.endswith(':1')
+                self.status['mute']=str(int(muted))
+                self.mute.config(text=tr('Slå lyd til') if muted else tr('Slå lyd fra'))
+                self.system_changes['mute']=muted
+                self.refresh_system_volume()
+                return
             self.pc.mute=cmd.endswith(':1'); self.pc.set('mute',self.pc.mute); self.status['mute']=str(int(self.pc.mute)); self.mute.config(text=tr('Slå lyd til') if self.pc.mute else tr('Slå lyd fra')); return
         if cmd.startswith('seek:'):
             if self.pc.process is not None and float(self.progress.cget('to'))>1: self.pc.set('time-pos',float(cmd.split(':',1)[1]))
@@ -908,6 +1033,7 @@ class App:
     def pc_tick(self):
         if self.closed: return
         if self.pc_mode:
+            self.refresh_system_volume()
             self.pc_refresh()
         self.root.after(500,self.pc_tick)
 
@@ -920,17 +1046,31 @@ class App:
             return
         if state=='playing' and self.radio_current: self.active_station=self.radio_current; self.refresh_radio_marks()
         meta=result.get('metadata') or {}; meta={str(k).lower():str(v) for k,v in meta.items()} if isinstance(meta,dict) else {}
+        if self.radio_current and state=='stopped':
+            self.show_radio_album('')
+            self.artist.config(text=radio_description(self.radio_current))
+            return
         if self.radio_current:
-            title=self.radio_current; artist=' • '.join(filter(None,[radio_description(title),meta.get('icy-title') or meta.get('title')]))
+            title=self.radio_current
+            label=result.get('media-title')
+            if isinstance(label,str) and '://' not in label and not label.endswith('.mp3'): meta['media-title']=label
+            self.pc_radio_track(title,meta)
+            artist=self.artist.cget('text')
+        elif self.dlna_track:
+            title,artist=self.refresh_dlna(meta)
         else:
             title=meta.get('title') or (self.local_queue[self.local_index].stem if self.local_index is not None else 'Musikstream'); artist=' • '.join(filter(None,[meta.get('artist'),meta.get('album'),tr('Afspilning på denne pc')]))
+            if self.local_index is not None: self.pc_cover_search(meta)
         self.track.config(text=title); self.artist.config(text=artist); self.record_history(title,artist)
         total=max(0,result.get('duration') or 0); cur=max(0,result.get('time-pos') or 0); self.progress.configure(to=max(1,total)); self.progress.set(min(cur,total) if total else 0); self.times.config(text=fmt(cur*1000)+' / '+fmt(total*1000))
         params=result.get('audio-params') or {}; bitrate=result.get('audio-bitrate'); codec=result.get('audio-codec-name'); self.quality.config(text=' • '.join(filter(None,[codec, f"{params.get('samplerate')} Hz" if params.get('samplerate') else '', f'{round(bitrate/1000)} kbit/s' if bitrate else ''])))
 
     def select(self,ip):
         if self.pc_mode:
+            self.reset_pc_art()
             self.pc.stop(); self.pc_mode=False; self.pc_source=None
+            self.pc.volume=max(0,min(100,num(self.cfg.get('pc_volume'),35)))
+            self.system_ready=False
         self.cfg['output']='wiim'
         self.clear_local_queue()
         self.eq_device=None; self.history_key=None; self.show_radio_album('')
@@ -947,6 +1087,12 @@ class App:
         ip=self.ip; gen=self.generation
         self.submit(lambda:checked(ip,cmd),lambda _: self.note.config(text=tr('Kommando sendt til ')+ip) if gen==self.generation else None)
     def transport(self,cmd):
+        if self.dlna_track and cmd in ('prev','next'):
+            self.step_dlna(1 if cmd=='next' else -1)
+            return
+        if self.dlna_track and cmd.startswith('loopmode:'):
+            self.dlna_track['repeat']=cmd=='loopmode:0'
+            self.dlna_buttons()
         if self.pc_mode: self.pc_transport(cmd); return
         if self.local_busy and (cmd in ('next','prev','stop','onepause') or cmd.startswith('switchmode:')):
             self.error(tr('Vent på at WiiM har modtaget musiknummeret')); return
@@ -959,37 +1105,55 @@ class App:
                 self.local_loop=int(cmd.split(':')[1]); self.local_auto=True; return
         if cmd.startswith('switchmode:'): self.clear_local_queue()
         self.command('setPlayerCmd:'+cmd)
-    def play_url(self,url):
+    def radio_home(self):
+        self.show_page('home')
+        self.home_canvas.yview_moveto(0)
+
+    def play_url(self,url,dlna=None,stepping=False):
         if self.local_busy and not self.pc_mode: self.error(tr('Vent på at WiiM har modtaget musiknummeret')); return
         url=url.strip(); p=U.urlsplit(url)
         if p.scheme not in ('http','https') or not p.hostname: self.error(tr('Indtast et direkte HTTP- eller HTTPS-musiklink')); return
+        station=next((name for name,_,link in RADIO_CATALOG if link==url),None)
+        if not station:
+            station=next((str(name)[:80] for name,link in self.cfg.get('radio',[]) if link==url),None)
+        if not station and self.current_page=='favorites': station=tr('Radio')
+        if dlna: station=None
         if self.pc_mode:
-            self.clear_local_queue(); self.pc_loop=4
-            self.pc_start(url,station=next((name for name,_,link in RADIO_CATALOG if link==url),None)); return
+            if not stepping:
+                self.clear_local_queue()
+                self.pc_loop=4
+            if self.pc_start(url,station=station):
+                if dlna: self.start_dlna(dlna)
+                if not stepping: self.radio_home()
+            return
         if not self.ip: self.error(tr('Vælg først en WiiM-enhed')); return
         ip=self.ip; gen=self.generation; self.radio_request+=1; request=self.radio_request
-        self.clear_local_queue()
-        station=next((name for name,_,link in RADIO_CATALOG if link==url),None)
+        if not stepping: self.clear_local_queue()
+        origin=self.current_page
         self.radio_pending=request; self.active_station=None; self.refresh_radio_marks()
+        if stepping: self.dlna_buttons()
         def done(_):
             if gen!=self.generation or request!=self.radio_request: return
+            self.show_radio_album('')
+            self.chosen_url=url if station else None
             self.radio_pending=None; self.radio_current=station; self.radio_mode=None; self.radio_grace=time.monotonic()+8; self.art_url=''; self.cover_station=None
             if station:
                 self.show_station(station); self.track.config(text=station); self.artist.config(text=radio_description(station))
             else: self.cover.config(image='',text='♫'); self.art=None
+            if dlna: self.start_dlna(dlna)
             self.note.config(text=tr('Afspilning sendt til ')+ip)
+            if not stepping and self.current_page==origin: self.radio_home()
         def fail(e):
-            if gen==self.generation and request==self.radio_request: self.radio_pending=None; self.error(e)
+            if gen==self.generation and request==self.radio_request:
+                self.radio_pending=None
+                self.dlna_buttons()
+                self.error(e)
         self.submit(lambda:checked(ip,'setPlayerCmd:play:'+url),done,fail)
     def station_icon(self,name,size):
         from PIL import ImageTk
         key=(name,size)
         if key not in self.station_icons:
-            from PIL import Image
-            path=self.logo_path(name)
-            try:
-                with Image.open(path) as im: image=im.convert('RGBA').resize((size,size),Image.Resampling.LANCZOS)
-            except (OSError,ValueError): image=station_image(name,size)
+            image=self.logo_image(name,size)
             self.station_icons[key]=ImageTk.PhotoImage(image)
         return self.station_icons[key]
     def show_station(self,name):
@@ -999,6 +1163,9 @@ class App:
         card=ttk.Frame(self.player,style='Card.TFrame',padding=10); card.pack(fill='x',pady=(0,10))
         heading=ttk.Frame(card,style='Card.TFrame',borderwidth=0); heading.pack(fill='x',pady=(0,5))
         ttk.Label(heading,text=tr('▥  Nu afspilles'),style='CardHeading.TLabel').pack(side='left')
+        ttk.Button(heading,text=tr('Fuldskærm')+'  F11',command=self.toggle_full).pack(side='right',padx=(8,0))
+        self.graph_box=self.graphics_menu(heading)
+        self.graph_box.pack(side='right',padx=8)
         self.playback_label=ttk.Label(heading,text=tr('●  Afventer WiiM'),style='CardMuted.TLabel'); self.playback_label.pack(side='right')
         row=ttk.Frame(card,style='Card.TFrame',borderwidth=0); row.pack(fill='x')
         art=tk.Frame(row,width=MAIN_ART_SIZE+4,height=MAIN_ART_SIZE+4,bg='#102b2b',highlightbackground='#30514e',highlightthickness=1); art.pack(side='left',padx=(0,18)); art.pack_propagate(False); self.cover_frame=art
@@ -1010,13 +1177,13 @@ class App:
         self.progress=ttk.Scale(info,from_=0,to=1); self.progress.pack(fill='x',pady=(5,0)); self.progress.bind('<ButtonRelease-1>',lambda _:self.transport('seek:'+str(int(self.progress.get())))); self.times=ttk.Label(info,text='0:00 / 0:00',style='CardMuted.TLabel'); self.times.pack(anchor='e')
         line=ttk.Frame(card,style='Card.TFrame',borderwidth=0); line.pack(in_=info,pady=(0,2))
         ttk.Button(line,text=tr('Bland'),width=6,command=lambda:self.transport('loopmode:3')).pack(side='left',padx=3)
-        ttk.Button(line,text='⏮',width=3,command=lambda:self.transport('prev')).pack(side='left',padx=3)
+        self.home_prev=ttk.Button(line,text='⏮',width=3,command=lambda:self.transport('prev')); self.home_prev.pack(side='left',padx=3)
         self.play_button=ttk.Button(line,text='▶',style='Play.TButton',command=lambda:self.transport('onepause')); self.play_button.pack(side='left',padx=4)
-        ttk.Button(line,text='⏭',width=3,command=lambda:self.transport('next')).pack(side='left',padx=3)
+        self.home_next=ttk.Button(line,text='⏭',width=3,command=lambda:self.transport('next')); self.home_next.pack(side='left',padx=3)
         ttk.Button(line,text='■',width=3,command=lambda:self.transport('stop')).pack(side='left',padx=3)
         self.loop_choice=ttk.Combobox(line,state='readonly',width=11,values=['Normal',tr('Gentag alle'),tr('Gentag én')]); self.loop_choice.current(0); self.loop_choice.pack(side='left',padx=3); self.loop_choice.bind('<<ComboboxSelected>>',lambda _:self.transport('loopmode:'+str([4,0,1][self.loop_choice.current()])))
         v=ttk.Frame(card,style='Card.TFrame',borderwidth=0); v.pack(in_=info,fill='x',pady=(2,0)); self.mute=ttk.Button(v,text=tr('Slå lyd fra'),command=lambda:self.transport('mute:'+('0' if str(self.status.get('mute'))=='1' else '1'))); self.mute.pack(side='left'); self.volminus=ttk.Button(v,text='−',width=3,command=lambda:self.step_volume(-2)); self.volminus.pack(side='left',padx=(6,0)); self.volume_var=tk.DoubleVar(value=0); self.vol=ttk.Scale(v,from_=0,to=100,variable=self.volume_var,command=self.change_volume,takefocus=True); self.vol.pack(side='left',fill='x',expand=True,padx=5); self.volplus=ttk.Button(v,text='+',width=3,command=lambda:self.step_volume(2)); self.volplus.pack(side='left'); self.voltext=ttk.Label(v,text='—',style='Card.TLabel',width=7,anchor='e'); self.voltext.pack(side='left'); self.vol.bind('<ButtonPress-1>',self.volume_press); self.vol.bind('<ButtonRelease-1>',self.volume_release); self.vol.bind('<Button-4>',lambda _:self.step_volume(2)); self.vol.bind('<Button-5>',lambda _:self.step_volume(-2)); self.vol.bind('<Left>',lambda _:self.step_volume(-1)); self.vol.bind('<Right>',lambda _:self.step_volume(1)); self.volume_hint=ttk.Label(card,text='',style='CardMuted.TLabel',wraplength=460); self.volume_hint.pack(in_=info,anchor='w'); self.volume_controls()
-        self.wave=tk.Canvas(card,height=74,bg='#10191b',highlightthickness=0,borderwidth=0); self.wave.pack(fill='x',pady=(8,0)); self.wave.bind('<Configure>',lambda _:self.draw_wave()); self.draw_wave()
+        self.wave=tk.Canvas(card,height=95,bg='#10191b',highlightthickness=0,borderwidth=0); self.wave.pack(fill='x',pady=(8,0)); self.wave.bind('<Configure>',lambda _:self.draw_wave()); self.draw_wave()
         # Keep the full-size artwork without clipping controls at narrower window widths.
         def fit_player_controls(event=None):
             available=max(1, row.winfo_width()-art.winfo_width()-18)
@@ -1047,27 +1214,70 @@ class App:
     def draw_wave(self):
         if not hasattr(self,'wave'): return
         self.paint_wave(self.wave)
-        glow=int(95+110*(0.5+0.5*math.sin(self.wave_phase*0.7)))
+        glow=int(95+110*max(self.bands)) if self.bands is not None else int(95+110*(0.5+0.5*math.sin(self.wave_phase*0.7)))
         self.cover_frame.config(highlightbackground=f'#35{glow:02x}91' if self.playback=='playing' else '#30514e',highlightthickness=2 if self.playback=='playing' else 1)
         if self.mini is not None: self.paint_wave(self.mini_wave)
+        if self.full is not None: self.paint_wave(self.full_wave)
     def paint_wave(self,canvas):
         canvas.delete('wave'); width=canvas.winfo_width(); height=canvas.winfo_height()
         if width<10 or height<10: return
-        count=max(12,min(48,width//12)); pitch=width/count; center=height/2
+        playing=self.playback=='playing'
+        live=playing and self.pc_mode and self.bands is not None
+        large=height>50
+        top=22 if large else 3
+        bottom=height-5
+        if large:
+            label=tr('PC · FREKVENSSPEKTRUM') if live else tr('ANIMATION') if playing else tr('LYDGRAFIK')
+            canvas.create_text(10,11,text=label,anchor='w',fill='#98b8b6',font=('Sans',8,'bold'),tags='wave')
+            if live:
+                canvas.create_text(width-10,11,text='35 Hz     —     11 kHz',anchor='e',fill='#98b8b6',font=('Sans',8),tags='wave')
+        count=max(12,min(56,(width-16)//9))
+        pitch=(width-16)/count
+        points=[]
         for i in range(count):
-            envelope=0.25+0.75*math.sin(math.pi*(i+0.5)/count)
-            motion=(0.20+0.80*abs(math.sin(i*0.49+self.wave_phase)*math.cos(i*0.22-self.wave_phase*0.67)))
-            bar=4+(height-13)*envelope*motion if self.playback=='playing' else 3
-            color=self.accent if self.playback=='playing' else '#344b49'
-            x=(i+0.5)*pitch; half=min(4,pitch*0.32)
-            canvas.create_line(x,center-bar/2,x,center+bar/2,fill=color,width=half*2,capstyle='round',tags='wave')
+            if live:
+                lo=i*len(self.bands)//count
+                hi=max(lo+1,(i+1)*len(self.bands)//count)
+                level=float(max(self.bands[lo:hi]))
+            elif playing:
+                level=(.25+.7*math.sin(math.pi*(i+.5)/count))*(.2+.8*abs(math.sin(i*.49+self.wave_phase)*math.cos(i*.22-self.wave_phase*.67)))
+            else: level=0.
+            x=8+(i+.5)*pitch
+            half=min(6,pitch*.35)
+            y=bottom-2-level*(bottom-top-3)
+            color=('#%02x%02x%02x'%(int(37+64*level),int(136+105*level),int(170+40*(1-level)))) if playing else '#344b49'
+            if self.graph==1:
+                mid=(bottom+top)/2
+                span=(bottom-y)*.45
+                canvas.create_line(x,mid-span,x,mid+span,fill=color,width=half*1.55,capstyle='round',tags='wave')
+            elif self.graph==2:
+                points.extend((x,y))
+            elif self.graph==3:
+                gap=max(5,(bottom-top)/13)
+                r=min(half*.78,gap*.38)
+                for j in range(1+int(level*(bottom-top-4)/gap)):
+                    cy=bottom-r-j*gap
+                    canvas.create_oval(x-r,cy-r,x+r,cy+r,fill=('#ffba74' if j*gap>(bottom-top)*.77 else color),outline='',tags='wave')
+            else:
+                canvas.create_rectangle(x-half,y,x+half,bottom,fill=color,outline='',tags='wave')
+                if level>.06:
+                    canvas.create_rectangle(x-half,y,x+half,y+2,fill='#b0ffe1',outline='',tags='wave')
+        if points:
+            canvas.create_polygon(points+[points[-2],bottom+2,points[0],bottom+2],fill='#163f41',outline='',tags='wave')
+            canvas.create_line(points,fill=self.accent if playing else '#344b49',smooth=True,width=3,tags='wave')
     def animate_wave(self):
         self.wave_timer=None
         if self.closed or self.playback!='playing': return
         self.wave_phase+=0.24
-        if self.current_page=='home' or self.mini is not None: self.draw_wave()
-        self.wave_timer=self.root.after(80,self.animate_wave)
+        if self.full is not None or (self.current_page=='home' and self.root.winfo_ismapped()) or (self.mini is not None and self.mini.winfo_ismapped()):
+            self.bands=self.spectrum.sample() if self.pc_mode else None
+            self.draw_wave()
+        elif self.spectrum.proc is not None:
+            self.spectrum.stop()
+            self.bands=None
+        self.wave_timer=self.root.after(45 if self.pc_mode else 80,self.animate_wave)
     def stop_wave(self):
+        self.spectrum.stop(); self.bands=None
         if self.wave_timer is not None:
             self.root.after_cancel(self.wave_timer); self.wave_timer=None
     def set_playback(self,state):
@@ -1075,6 +1285,9 @@ class App:
         text={'playing':tr('●  Afspiller'),'paused':tr('Ⅱ  Pause'),'stopped':tr('■  Stoppet'),'buffering':tr('◌  Indlæser …'),'offline':tr('●  Forbindelse mistet'),'unknown':tr('●  Afventer WiiM')}[state]
         self.playback_label.config(text=text,style='Connected.TLabel' if state=='playing' else 'CardMuted.TLabel')
         if state!='playing': self.stop_wave()
+        if state in ('offline','stopped') and self.song_info!=('',''):
+            self.show_radio_album('')
+            if self.radio_current: self.artist.config(text=radio_description(self.radio_current))
         if changed: self.draw_wave()
         if state=='playing' and self.wave_timer is None: self.animate_wave()
         if state!='playing': self.active_station=None
@@ -1118,6 +1331,13 @@ class App:
     def change_volume(self,value):
         if self.pc_mode:
             if not self.volume_sync:
+                if self.system_ready:
+                    level=max(0,min(100,round(float(value))))
+                    self.voltext.config(text=f'{level} %')
+                    self.system_changes['volume']=level
+                    if self.volume_timer is not None: self.root.after_cancel(self.volume_timer)
+                    self.volume_timer=self.root.after(65,self.send_system_volume)
+                    return
                 self.pc.volume=max(0,min(100,round(float(value)))); self.pc.set('volume',self.pc.volume); self.voltext.config(text=f'{self.pc.volume} %'); self.cfg['pc_volume']=self.pc.volume; self.save()
             return
         if self.volume_sync or not self.ip or not self.volume_known or self.fixed_volume or self.room_busy: return
@@ -1125,6 +1345,10 @@ class App:
         self.voltext.config(text=f'{value} %')
         if self.volume_timer is not None: self.root.after_cancel(self.volume_timer)
         self.volume_timer=self.root.after(180,self.send_volume)
+    def send_system_volume(self):
+        self.volume_timer=None
+        if self.pc_mode and self.system_changes: self.refresh_system_volume()
+
     def send_volume(self):
         self.volume_timer=None
         if self.volume_inflight or self.volume_pending is None: return
@@ -1177,6 +1401,20 @@ class App:
         self.connection('connected'); self.set_playback(playback_state(s)); self.play_button.config(text='Ⅱ' if self.playback=='playing' else '▶'); self.status=s; meta=m.get('metaData',m.get('metadata',m)); meta=meta if isinstance(meta,dict) else {}; title=meta.get('title') or decoded(s.get('Title')) or tr('Ingen titel'); artist=meta.get('artist') or decoded(s.get('Artist')); album=meta.get('album') or decoded(s.get('Album')); self.track.config(text=title); self.artist.config(text=' • '.join(filter(None,[artist,album]))); self.quality.config(text=audio_details(s,meta)); total=num(s.get('totlen')); cur=num(s.get('curpos')); self.progress.configure(to=max(1,total/1000)); self.progress.set(cur/1000); self.times.config(text=fmt(cur)+' / '+fmt(total)); self.update_volume_status(s,volume_revision); self.mute.config(text=tr('Slå lyd til') if str(s.get('mute'))=='1' else tr('Slå lyd fra')); art=meta.get('albumArtURI') or meta.get('albumArtUrl') or meta.get('artUrl') or ''
         if self.radio_pending is not None or (radio_revision is not None and radio_revision!=self.radio_request):
             self.active_station=None; self.refresh_radio_marks(); return
+        if self.dlna_track:
+            track=self.dlna_track
+            uris=[decoded(s.get(k)).strip() for k in ('currentURI','currentUri','uri','url','streamUrl') if s.get(k)]
+            match=any(U.unquote(u)==U.unquote(track['url']) for u in uris)
+            if match or not uris or time.monotonic()<track['until']:
+                if match: track['until']=0
+                title,artist=self.refresh_dlna(meta if match or not uris else {})
+                self.record_history(title,artist)
+                return
+            self.dlna_track=None
+            self.dlna_buttons()
+            self.radio_album.config(text='')
+            self.art=None
+            self.cover.config(image='',text='♫')
         local_title=self.observe_local(s)
         if local_title:
             if title==tr('Ingen titel') or re.search(r'(?:^|/)[0-9]+\.[a-z0-9]+$',str(title)): title=local_title
@@ -1188,13 +1426,17 @@ class App:
         self.radio_mode=mode
         if local_title: self.radio_current=None
         elif station: self.radio_current=station
+        elif self.radio_current and getattr(self,'chosen_url',None) and self.chosen_url in [s.get(k) for k in ('uri','url','currentURI','currentUri','streamUrl')] and s.get('status')!='stop': pass
         elif (previous_mode and mode and mode!=previous_mode) or (time.monotonic()>getattr(self,'radio_grace',0) and any(str(s.get(k,'')) for k in ('uri','url','currentURI','currentUri','streamUrl'))):
             self.radio_current=None
         elif s.get('status')=='stop' and time.monotonic()>getattr(self,'radio_grace',0): self.radio_current=None
         self.active_station=self.radio_current if self.playback=='playing' else None; self.refresh_radio_marks(); self.record_history(title,artist)
         if self.radio_current:
             self.show_station(self.radio_current); self.track.config(text=self.radio_current)
-            self.artist.config(text=' • '.join(x for x in (radio_description(self.radio_current),title if title not in (tr('Ingen titel'),self.radio_current) else '',artist) if x)); self.show_radio_album(art); return
+            if self.playback not in ('stopped','offline'):
+                self.radio_track(self.radio_current,'' if title==tr('Ingen titel') else title,artist,art)
+            else: self.show_radio_album('')
+            return
         self.show_radio_album('')
         if local_title: return
         self.local_cover_key=None
@@ -1212,20 +1454,205 @@ class App:
                     from PIL import ImageTk
                     self.art=ImageTk.PhotoImage(im); self.cover.config(image=self.art,text='')
                 self.submit(image_work,show,lambda _:None)
-    def show_radio_album(self,url):
-        if not hasattr(self,'radio_album') or url==self.radio_album_url: return
-        self.radio_album_url=url; self.radio_album_art=None; self.radio_album.config(image='',text='')
-        if not isinstance(url,str) or U.urlsplit(url).scheme not in ('http','https'): return
+    def graphics_menu(self,parent):
+        box=ttk.Combobox(parent,state='readonly',values=self.graphics,width=12)
+        box.current(self.graph)
+        def change(_):
+            self.graph=box.current()
+            self.cfg['graph']=self.graph
+            self.save()
+            self.graph_box.current(self.graph)
+            self.draw_wave()
+        box.bind('<<ComboboxSelected>>',change)
+        return box
+
+    def toggle_full(self,event=None):
+        if self.full is not None:
+            self.exit_full()
+            return 'break'
+        if self.mini is not None: self.restore_main()
+        win=self.full=tk.Toplevel(self.root)
+        win.title('Home Audio Player')
+        win.configure(bg='#090f11')
+        win.geometry(f'{win.winfo_screenwidth()}x{win.winfo_screenheight()}+0+0')
+        win.attributes('-fullscreen',True)
+        win.protocol('WM_DELETE_WINDOW',self.exit_full)
+        win.bind('<Escape>',self.exit_full)
+        win.bind('<F11>',self.toggle_full)
+        win.bind('<space>',lambda e: None if isinstance(e.widget,ttk.Button) else self.media_key('onepause'))
+        win.focus_set()
+        bar=tk.Frame(win,bg='#090f11')
+        bar.pack(fill='x',padx=32,pady=18)
+        tk.Label(bar,text='HOME AUDIO PLAYER',font=('Sans',12,'bold'),bg='#090f11',fg=self.accent).pack(side='left')
+        ttk.Button(bar,text=tr('Luk fuldskærm')+'  ·  Esc',command=self.exit_full).pack(side='right')
+        self.graphics_menu(bar).pack(side='right',padx=12)
+        controls=tk.Frame(win,bg='#090f11')
+        controls.pack(side='bottom',pady=(0,18))
+        self.full_buttons={}
+        for cmd,label in [('prev','⏮ Forrige'),('onepause','▶ Afspil'),('next','⏭ Næste sang'),('stop','■ Stop')]:
+            button=ttk.Button(controls,text=tr(label),width=14,
+                              style='Accent.TButton' if cmd=='onepause' else 'TButton',
+                              command=lambda action=cmd:self.full_action(action))
+            button.pack(side='left',padx=5,ipady=6)
+            self.full_buttons[cmd]=button
+        self.full_wave=tk.Canvas(win,bg='#10191b',height=max(80,win.winfo_screenheight()//5-48),highlightthickness=0)
+        self.full_wave.pack(side='bottom',fill='x',padx=32,pady=(0,25))
+        self.full_wave.bind('<Configure>',lambda _:self.paint_wave(self.full_wave) if self.full else None)
+        self.full_body=tk.Canvas(win,bg='#090f11',highlightthickness=0)
+        self.full_body.pack(fill='both',expand=True,padx=32)
+        self.full_key=None
+        self.refresh_full()
+        return 'break'
+
+    def exit_full(self,event=None):
+        if self.full is not None:
+            self.root.after_cancel(self.full_timer)
+            self.full.destroy()
+            self.full=self.full_logo=self.full_cover=self.full_key=None
+            self.root.focus_set()
+        return 'break'
+
+    def full_action(self,action):
+        self.transport(action)
+        if self.full is not None:
+            self.full.focus_set()
+            self.update_full_buttons()
+
+    def update_full_buttons(self):
+        ready=self.pc_mode or bool(self.ip and not self.local_busy and self.playback!='offline')
+        local=self.local_index is not None
+        repeat=(self.pc_loop if self.pc_mode else self.local_loop)==0
+        for cmd,button in self.full_buttons.items():
+            enabled=ready
+            if cmd in ('prev','next'):
+                if self.dlna_track:
+                    enabled=ready and self.dlna_target(1 if cmd=='next' else -1) is not None
+                elif local:
+                    target=self.local_index+(1 if cmd=='next' else -1)
+                    enabled=ready and len(self.local_queue)>1 and (repeat or 0<=target<len(self.local_queue))
+                elif self.pc_mode or self.radio_current: enabled=False
+            elif cmd=='onepause':
+                button.config(text=tr('Ⅱ Pause' if self.playback=='playing' else '▶ Afspil'))
+                if self.pc_mode and self.pc_source is None: enabled=False
+            elif cmd=='stop' and self.playback=='stopped': enabled=False
+            button.state(['!disabled'] if enabled else ['disabled'])
+
+    def refresh_full(self):
+        if self.full is None: return
+        self.full_timer=self.root.after(180,self.refresh_full)
+        self.update_full_buttons()
+        c=self.full_body
+        w,h=c.winfo_width(),c.winfo_height()
+        if min(w,h)<120: return
+        key=(w,h,self.track.cget('text'),self.artist.cget('text'),self.playback_label.cget('text'),self.art,self.album_image,self.cover_station,self.song_info)
+        if key==self.full_key: return
+        self.full_key=key
+        c.delete('all')
+        from PIL import ImageTk, ImageOps
+        local_art=self.pc_mode and self.pc_art_image is not None
+        size=int(min(w*.49,h*.95) if local_art else min(w*.43,h*.88))
+        x=size+max(24,int(w*.05))
+        avail=w-x-12
+        if self.cover_station:
+            self.full_logo=ImageTk.PhotoImage(self.logo_image(self.cover_station,size))
+        elif local_art:
+            self.full_logo=ImageTk.PhotoImage(ImageOps.contain(self.pc_art_image,(size,size)))
+        elif self.art:
+            self.full_logo=ImageTk.PhotoImage(ImageOps.contain(ImageTk.getimage(self.art),(size,size)))
+        else: self.full_logo=None
+        if self.full_logo: c.create_image(size//2,h//2,image=self.full_logo)
+        else: c.create_text(size//2,h//2,text='♫',fill=self.accent,font=('Sans',size//3))
+        artist,title=self.song_info
+        radio=bool(artist or title)
+        lines=[(self.playback_label.cget('text'),14,self.accent),
+               (self.track.cget('text'),max(20,min(44,w//32)),'#f1f8f6'),
+               (title if radio else self.artist.cget('text'),max(15,min(30,w//46)),'#e0ece9'),
+               (artist,max(14,min(24,w//55)),self.accent)]
+        y=0
+        for value,font,color in lines:
+            if not value: continue
+            item=c.create_text(x,y,text=str(value)[:110],anchor='nw',width=avail,fill=color,font=('Sans',font,'bold'),tags='info')
+            y=c.bbox(item)[3]+14
+        if self.album_image is not None:
+            length=min(300,int(h*.47),h-y-12,avail)
+            if length>48:
+                self.full_cover=ImageTk.PhotoImage(ImageOps.contain(self.album_image,(length,length)))
+                c.create_image(x,y,image=self.full_cover,anchor='nw',tags='info')
+                y+=length
+        c.move('info',0,max(0,(h-y)//2))
+
+    def pc_radio_track(self,station,meta):
+        artist,title=nowplaying.stream_song(station,meta)
+        art=next((meta[k] for k in ('albumarturi','albumarturl','arturl','coverurl') if meta.get(k)), '')
+        if station in DR_LOGOS and self.online_covers.get() and self.playback=='playing':
+            if station!=self.dr_station:
+                self.dr_station=station
+                self.dr_next=0
+                self.dr_data=None
+            if time.monotonic()>=self.dr_next and not self.dr_busy:
+                self.dr_busy=True
+                self.dr_next=time.monotonic()+30
+                url=next(u for n,_,u in DANISH_RADIO if n==station)
+                def receive(data):
+                    self.dr_busy=False
+                    if self.pc_mode and self.radio_current==station and self.online_covers.get():
+                        if data: self.dr_data=data
+                self.submit(lambda:nowplaying.dr_track(station,url),receive,lambda _:receive(None))
+            if self.dr_data and self.dr_data[2]>time.time():
+                artist,title=self.dr_data[:2]
+        self.song_info=(artist,title)
+        self.artist.config(text='  •  '.join(filter(None,[artist,title])) or radio_description(station))
+        self.show_radio_album(art,artist,title)
+        if not art and not (artist and title) and self.playback=='playing':
+            self.radio_album.config(text=tr('Afventer kunstner og sangtitel …'))
+
+    def radio_track(self,station,title,artist,art=''):
+        artist,title=nowplaying.song(station,title,artist)
+        self.song_info=(artist,title)
+        self.artist.config(text='  •  '.join(filter(None,[artist,title])) or radio_description(station))
+        self.show_radio_album(art,artist,title)
+
+    def toggle_covers(self):
+        self.cfg['online_covers']=self.online_covers.get()
+        self.save()
+        self.radio_album_url=None
+        self.show_radio_album('')
+
+    def show_radio_album(self,url,artist='',title=''):
+        url=url if isinstance(url,str) and url.startswith(('http://','https://')) else ''
+        online=bool(artist and title and self.online_covers.get())
+        if not artist and not title: self.song_info=('','')
+        key=(self.radio_current,url,artist,title,online)
+        if self.radio_album_url==key and time.monotonic()<self.cover_retry: return
+        self.cover_retry=float('inf')
+        self.radio_album_url=key
+        self.album_image=self.radio_album_art=None
+        self.radio_album.config(image='',text='')
+        if not url and not online:
+            if artist and title: self.radio_album.config(text=tr('Onlineopslag er slået fra'))
+            return
+        self.radio_album.config(text=tr('Søger efter albumcover …'))
         def work():
-            from PIL import Image
-            with Image.open(io.BytesIO(fetch(url,limit=2_000_000))) as im:
-                if im.width*im.height>16_000_000: raise ValueError(tr('Billedet er for stort'))
-                im.thumbnail((42,42)); return im.copy()
+            if url:
+                try: return nowplaying.decode(fetch(url,limit=2500000))
+                except Exception: pass
+            if online and self.radio_album_url==key: return nowplaying.lookup(artist,title)
         def done(im):
-            if self.radio_album_url!=url: return
-            from PIL import ImageTk
-            self.radio_album_art=ImageTk.PhotoImage(im); self.radio_album.config(image=self.radio_album_art,text=tr('  Billede fra streamens metadata'))
-        self.submit(work,done,lambda _:None)
+            if self.radio_album_url!=key: return
+            if im is None:
+                self.cover_retry=time.monotonic()+50
+                self.radio_album.config(text=tr('Intet matchende cover · prøver igen'))
+                return
+            from PIL import ImageTk, ImageOps
+            self.album_image=im
+            self.radio_album_art=ImageTk.PhotoImage(ImageOps.contain(im,(130,130)))
+            self.radio_album.config(image=self.radio_album_art,text='')
+        def failure(_):
+            if self.radio_album_url==key:
+                self.cover_retry=time.monotonic()+25
+                self.radio_album.config(text=tr('Coveropslag mislykkedes · prøver igen'))
+        self.submit(work,done,failure)
+
     def build_local_music(self):
         page=self.pages['local']
         ttk.Label(page,text=tr('♫  Musik på pc'),style='Title.TLabel').pack(anchor='w',pady=(4,8))
@@ -1235,6 +1662,7 @@ class App:
         ttk.Button(bar,text=tr('Tilføj musikmappe …'),command=self.choose_local_folder).pack(side='left',padx=5)
         ttk.Button(bar,text=tr('Fjern valgte'),command=self.remove_local_files).pack(side='left',padx=5)
         ttk.Button(bar,text=tr('Ryd liste'),command=lambda:self.set_local_files([])).pack(side='left',padx=5)
+        ttk.Checkbutton(page,text=tr('Find manglende covers online med kunstner og titel'),variable=self.local_lookup,command=self.toggle_local_lookup).pack(anchor='w',pady=(0,5))
         table=ttk.Frame(page); table.pack(fill='both',expand=True)
         self.local_tree=ttk.Treeview(table,columns=('title','format','folder'),show='headings',selectmode='extended')
         for key,label,width in [('title',tr('Titel / filnavn'),270),('format','Format',75),('folder',tr('Mappe'),290)]:
@@ -1268,6 +1696,8 @@ class App:
     def reset_local_end(self):
         self.local_duration=0; self.local_elapsed=0; self.local_tick=None; self.local_stops=0; self.local_mode=None
     def clear_local_queue(self):
+        self.dlna_track=None
+        self.dlna_buttons()
         self.local_cover_key=None; self.local_queue=[]; self.local_urls=[]; self.local_index=None; self.local_auto=False; self.local_seen=False; self.local_position=(0,0); self.local_titles={}; self.local_loop=4; self.reset_local_end()
     def play_local(self,playlist=False):
         if not self.ip and not self.pc_mode: self.error(tr('Vælg først en WiiM-enhed')); return
@@ -1279,7 +1709,9 @@ class App:
         if audio_files(files)!=files:
             self.error(tr('En eller flere filer er flyttet eller slettet. Tilføj dem igen.')); return
         if self.pc_mode:
-            self.clear_local_queue(); self.local_queue=files; self.local_auto=playlist; self.pc_loop=4; self.pc_play_track(index); return
+            self.clear_local_queue(); self.local_queue=files; self.local_auto=playlist; self.pc_loop=4; self.pc_play_track(index)
+            if self.local_index==index: self.radio_home()
+            return
         try:
             address=route_address(self.ip)
             if self.local_server is None or self.local_server.address!=address:
@@ -1375,29 +1807,128 @@ class App:
                 self.local_seen=False; self.local_stops=0
         return self.local_queue[self.local_index].stem if self.local_index is not None else None
     def build_library(self):
+        ttk.Checkbutton(self.library,text=tr('Find manglende covers online med kunstner og titel'),variable=self.local_lookup,command=self.toggle_local_lookup).pack(anchor='w',pady=4)
         bar=ttk.Frame(self.library); bar.pack(fill='x'); self.serverbox=ttk.Combobox(bar,state='readonly',width=35); self.serverbox.pack(side='left'); self.serverbox.bind('<<ComboboxSelected>>',lambda _:self.choose_server()); ttk.Button(bar,text=tr('Find musikservere (DLNA)'),command=lambda:self.submit(lambda:discover('MediaServer'),self.got_servers)).pack(side='left',padx=6); ttk.Button(bar,text=tr('Tilbage'),command=self.back).pack(side='left'); self.libpath=ttk.Label(self.library,text=tr('Find en DLNA-server, fx NAS eller minidlna.')); self.libpath.pack(fill='x',pady=8); self.tree=ttk.Treeview(self.library,columns=('title','artist'),show='headings'); self.tree.heading('title',text=tr('Titel / mappe')); self.tree.heading('artist',text=tr('Kunstner')); self.tree.pack(fill='both',expand=True); self.tree.bind('<Double-1>',lambda _:self.open_item()); ttk.Button(self.library,text=tr('Åbn / afspil valgt'),command=self.open_item).pack(pady=8)
     def got_servers(self,servers):
         self.servers=servers; self.serverbox['values']=[f"{s['name']} • {s['ip']}" for s in servers]; self.note.config(text=f"{len(servers)}{tr(' musikservere fundet')}")
         if servers: self.serverbox.current(0); self.choose_server()
     def choose_server(self):
         i=self.serverbox.current()
-        if i>=0: self.server=self.servers[i]; self.path=[('0',tr('Musik'))]; self.read_folder()
+        if i>=0: self.server=self.servers[i]; self.path=[('0',tr('Musik'),())]; self.read_folder()
     def read_folder(self):
         if not self.server or not self.path: return
         server=self.server; oid=self.path[-1][0]; path=tuple(self.path); self.libpath.config(text=' / '.join(x[1] for x in path)); self.tree.delete(*self.tree.get_children()); self.items=[]
         def done(items):
             if server is not self.server or tuple(self.path)!=path: return
             self.items=items
-            for i,(title,artist,folder,_,url) in enumerate(items): self.tree.insert('', 'end',iid=str(i),values=(('▸ ' if folder else '♫ ')+title,artist))
-        self.submit(lambda:browse(server,oid),done)
+            for i,(title,artist,folder,_,url,album,covers) in enumerate(items): self.tree.insert('', 'end',iid=str(i),values=(('▸ ' if folder else '♫ ')+title,artist))
+        self.submit(lambda:browse(server,oid,with_art=True),done)
     def back(self):
         if len(self.path)>1: self.path.pop(); self.read_folder()
     def open_item(self):
         sel=self.tree.selection()
         if not sel: return
-        title,artist,folder,oid,url=self.items[int(sel[0])]
-        if folder: self.path.append((oid,title)); self.read_folder()
-        else: self.play_url(url)
+        title,artist,folder,oid,url,album,covers=self.items[int(sel[0])]
+        if folder: self.path.append((oid,title,covers)); self.read_folder()
+        else:
+            parent=self.path[-1][2] if self.path and len(self.path[-1])>2 else ()
+            # Keep the playback order independent of subsequent folder navigation.
+            queue=[]
+            selected=None
+            for row,(name,performer,is_folder,_,link,record,images) in enumerate(self.items):
+                if is_folder or not link: continue
+                if row==int(sel[0]): selected=len(queue)
+                queue.append(dict(title=name,artist=performer,album=record,url=link,
+                                  covers=tuple(dict.fromkeys(images+parent)),row=row))
+            if selected is None: return
+            details=dict(queue[selected],queue=tuple(queue),index=selected,listing=self.items,
+                         repeat=self.loop_choice.current()==1)
+            self.play_url(url,dlna=details)
+
+    def dlna_target(self,delta):
+        t=self.dlna_track
+        if not t or self.radio_pending is not None: return None
+        count=len(t.get('queue',()))
+        if count<2: return None
+        i=t['index']+delta
+        if t.get('repeat'): return i%count
+        return i if 0<=i<count else None
+
+    def dlna_buttons(self):
+        for delta,button in ((-1,self.home_prev),(1,self.home_next)):
+            disabled=self.dlna_track is not None and self.dlna_target(delta) is None
+            button.state(['disabled'] if disabled else ['!disabled'])
+        if self.full is not None: self.update_full_buttons()
+
+    def step_dlna(self,delta):
+        i=self.dlna_target(delta)
+        if i is None: return
+        t=self.dlna_track
+        details=dict(t['queue'][i],queue=t['queue'],index=i,listing=t['listing'],repeat=t.get('repeat',False))
+        self.play_url(details['url'],dlna=details,stepping=True)
+
+    def start_dlna(self,details):
+        self.dlna_track=dict(details,until=time.monotonic()+7,pending=False,retry=0,loaded=False)
+        self.art=None
+        self.art_url=''
+        self.cover_station=None
+        self.cover.config(image='',text='♫')
+        self.refresh_dlna({})
+        if details.get('listing') is self.items:
+            row=str(details['row'])
+            if self.tree.exists(row):
+                self.tree.selection_set(row)
+                self.tree.see(row)
+        self.dlna_buttons()
+
+    def refresh_dlna(self,meta):
+        track=self.dlna_track
+        title=track['title'] or meta.get('title') or 'DLNA'
+        artist=track['artist'] or meta.get('artist','')
+        album=track['album'] or meta.get('album','')
+        position=f"DLNA  {track['index']+1}/{len(track['queue'])}" if track.get('queue') else 'DLNA'
+        subtitle=' • '.join(filter(None,[artist,album,position]))
+        self.track.config(text=title)
+        self.artist.config(text=subtitle)
+        if track['pending'] or track['loaded']: return title,subtitle
+        extra=meta.get('albumArtURI') or meta.get('albumArtUrl') or meta.get('artUrl') or ''
+        urls=list(track['covers'])
+        if isinstance(extra,str) and extra.startswith(('http://','https://')) and extra not in urls:
+            urls.insert(0,extra)
+        query=(artist,title,tuple(urls),self.local_lookup.get())
+        if track.get('query')==query and time.monotonic()<track['retry']: return title,subtitle
+        track['query']=query
+        online=bool(self.local_lookup.get() and artist and title and title not in ('DLNA','Ukendt'))
+        if not urls and not online: return title,subtitle
+        track['pending']=True
+        self.radio_album.config(text=tr('Søger efter albumcover …'))
+        def work():
+            from PIL import Image,ImageOps
+            for link in urls[:5]:
+                if self.dlna_track is not track: return None
+                try:
+                    with Image.open(io.BytesIO(fetch(link,timeout=4,limit=8000000))) as im:
+                        if im.width*im.height>24000000: continue
+                        return ImageOps.contain(im.convert('RGBA'),(1000,1000),Image.Resampling.LANCZOS)
+                except Exception: continue
+            if online and self.dlna_track is track and self.cfg.get('local_lookup',True):
+                return nowplaying.lookup(artist,title)
+        def done(im):
+            if self.dlna_track is not track: return
+            track['pending']=False
+            if im is None:
+                track['retry']=time.monotonic()+50
+                self.radio_album.config(text=tr('Intet matchende cover · prøver igen'))
+                return
+            track['loaded']=True
+            self.radio_album.config(text='')
+            if not self.pc_mode:
+                from PIL import ImageOps
+                im=ImageOps.contain(im,(MAIN_ART_SIZE,MAIN_ART_SIZE))
+            self.display_local_cover(im)
+        self.submit(work,done,lambda _:done(None))
+        return title,subtitle
+
     def build_radio(self):
         ttk.Label(self.radio,text=tr('Radio • Danmark og udlandet'),style='Title.TLabel').pack(anchor='w',pady=(0,5))
         built=ttk.Frame(self.radio,padding=10); built.pack(fill='both',expand=True)
@@ -1411,10 +1942,15 @@ class App:
         ttk.Label(filters,text=tr('Land:')).pack(side='left')
         self.radio_country=tk.StringVar(value=tr('Alle lande'))
         ttk.Combobox(filters,textvariable=self.radio_country,values=tuple(tr(c) for c in COUNTRY_FILTERS),state='readonly',width=22).pack(side='left',padx=8)
+        self.auto_logos=tk.BooleanVar(value=self.cfg.get('auto_logos',True))
+        self.logo_busy=False
+        ttk.Checkbutton(filters,text=tr('Hent logoer automatisk'),variable=self.auto_logos,command=self.toggle_logos).pack(side='left',padx=5)
+        ttk.Button(filters,text=tr('Vælg logobillede …'),command=self.choose_logo).pack(side='right')
+        ttk.Checkbutton(built,text=tr('Hent sanginfo og covers via DR, iTunes og MusicBrainz'),variable=self.online_covers,command=self.toggle_covers).pack(anchor='w')
         self.radio_count=ttk.Label(built,text=''); self.radio_count.pack(anchor='w')
         area=ttk.Frame(built); area.pack(fill='both',expand=True)
-        self.fixed_radio=ttk.Treeview(area,columns=('name','country','genre'),show='tree headings',selectmode='browse',height=6)
-        self.fixed_radio.tag_configure('playing',foreground=self.accent); self.fixed_radio.heading('#0',text=tr('Ikon')); self.fixed_radio.column('#0',width=48,minwidth=48,stretch=False); self.fixed_radio.heading('name',text=tr('Radiostation')); self.fixed_radio.heading('genre',text=tr('Musik / kategori'))
+        self.fixed_radio=ttk.Treeview(area,style='Radio.Treeview',columns=('name','country','genre'),show='tree headings',selectmode='browse',height=6)
+        self.fixed_radio.tag_configure('playing',foreground=self.accent); self.fixed_radio.heading('#0',text=tr('Ikon')); self.fixed_radio.column('#0',width=76,minwidth=76,stretch=False); self.fixed_radio.heading('name',text=tr('Radiostation')); self.fixed_radio.heading('genre',text=tr('Musik / kategori'))
         self.fixed_radio.column('name',width=215); self.fixed_radio.heading('country',text=tr('Land')); self.fixed_radio.column('country',width=110); self.fixed_radio.column('genre',width=150)
         scroll=ttk.Scrollbar(area,orient='vertical',command=self.fixed_radio.yview); self.fixed_radio.configure(yscrollcommand=scroll.set)
         scroll.pack(side='right',fill='y'); self.fixed_radio.pack(side='left',fill='both',expand=True)
@@ -1422,6 +1958,7 @@ class App:
         bar=ttk.Frame(built); bar.pack(fill='x',pady=(8,0))
         ttk.Button(bar,text=tr('▶ Afspil valgt station'),command=self.play_fixed_radio).pack(side='left')
         ttk.Button(bar,text=tr('Gem i mine radiolinks'),command=self.favorite_fixed_radio).pack(side='left',padx=8)
+        ttk.Button(bar,text=tr('Find logo til valgt station'),command=self.lookup_logo).pack(side='left')
         ttk.Label(built,text=tr('Dobbeltklik på en station for at lytte på din WiiM.')).pack(anchor='w',pady=(5,0))
         self.radio_search.trace_add('write',lambda *_:self.refresh_fixed_radio()); self.radio_country.trace_add('write',lambda *_:self.refresh_fixed_radio()); self.refresh_fixed_radio()
         ttk.Label(own,text=tr('Tilføj direkte radiostream eller musiklink')).pack(anchor='w',pady=(0,5))
@@ -1440,7 +1977,7 @@ class App:
         if i18n.LANGUAGE!='da':
             words=self.radio_search.get().casefold().split()
             stations=[row for row in find_radio('',country) if all(word in (row[1]+' '+row[2]+' '+tr(row[2])+' '+radio_country(row[1])+' '+tr(radio_country(row[1]))).casefold() for word in words)]
-        for i,name,genre,url in stations: self.fixed_radio.insert('','end',iid=str(i),image=self.station_icon(name,28),values=(name,tr(radio_country(name)),tr(genre)))
+        for i,name,genre,url in stations: self.fixed_radio.insert('','end',iid=str(i),image=self.station_icon(name,48),values=(name,tr(radio_country(name)),tr(genre)))
         self.radio_count.config(text=f"{len(stations)}{tr(' af ')}{len(RADIO_CATALOG)}{tr(' stationer')}"); self.refresh_radio_marks()
     def selected_fixed_radio(self):
         sel=self.fixed_radio.selection()
@@ -1507,9 +2044,6 @@ class App:
         self.room_status=ttk.Label(page,text=tr('Markér en eller flere enheder. Vælg niveau og anvend.'),style='Muted.TLabel',wraplength=700); self.room_status.pack(anchor='w')
         # EQ editor in its own dialog so the original settings remain usable.
         ttk.Button(self.settings,text=tr('Grafisk 10-bånds EQ og egne profiler'),command=self.open_eq).pack(anchor='w',pady=5)
-        # Radio artwork management in radio page, outside original tab internals.
-        bar=ttk.Frame(self.radio); bar.pack(fill='x',pady=3)
-        ttk.Button(bar,text=tr('Find logo til valgt station'),command=self.lookup_logo).pack(side='left',padx=4); ttk.Button(bar,text=tr('Vælg logobillede …'),command=self.choose_logo).pack(side='left',padx=4)
         # Personalized dashboard, below existing cards.
         card=ttk.Frame(self.player,style='Card.TFrame',padding=10); card.pack(fill='x',pady=10)
         ttk.Label(card,text=tr('Din musik'),style='CardHeading.TLabel').pack(anchor='w'); self.personal=ttk.Frame(card,style='Card.TFrame',borderwidth=0); self.personal.pack(fill='x'); self.refresh_personal()
@@ -1599,17 +2133,67 @@ class App:
             if len(raw)>2_000_000: raise ValueError('Backup too large')
             rows=radio_backup(json.loads(raw)); self.cfg['radio']=radio_backup([*self.cfg.get('radio',[]),*rows]); self.save(); self.refresh_radio(); self.note.config(text=tr('Favoritter importeret'))
         except (OSError,ValueError) as e: self.error(e)
+    def reset_pc_art(self):
+        self.pc_art_token=object()
+        self.pc_art_image=None
+        self.pc_art_pending=False
+        self.pc_art_retry=0
+        self.pc_art_query=None
+        self.cover_frame.config(width=MAIN_ART_SIZE+4,height=MAIN_ART_SIZE+4)
+
+    def toggle_local_lookup(self):
+        self.cfg['local_lookup']=self.local_lookup.get()
+        self.save()
+        if self.pc_mode and self.local_cover_key:
+            self.pc_art_retry=0
+            if not self.local_lookup.get(): self.radio_album.config(text='')
+
+    def pc_cover_search(self,meta):
+        if self.pc_art_pending or self.pc_art_image is not None or not self.local_lookup.get(): return
+        if not self.local_cover_key or self.playback!='playing': return
+        artist=nowplaying.clean(meta.get('artist') or meta.get('album_artist') or meta.get('albumartist'))
+        title=nowplaying.clean(meta.get('title'))
+        if not artist and title:
+            artist,title=nowplaying.song('',title,'')
+        if not artist or not title:
+            self.radio_album.config(text=tr('Afventer kunstner og sangtitel …'))
+            return
+        if self.pc_art_query==(artist,title) and time.monotonic()<self.pc_art_retry: return
+        token=self.pc_art_token
+        self.pc_art_query=(artist,title)
+        self.pc_art_pending=True
+        self.radio_album.config(text=tr('Søger efter albumcover …'))
+        def done(im):
+            if self.pc_art_token is not token or not self.pc_mode: return
+            self.pc_art_pending=False
+            if not self.local_lookup.get(): return
+            if im is None:
+                self.pc_art_retry=time.monotonic()+50
+                self.radio_album.config(text=tr('Intet matchende cover · prøver igen'))
+            else: self.display_local_cover(im)
+        self.submit(lambda:nowplaying.lookup(artist,title),done,lambda _:done(None))
+
     def show_local_cover(self,path):
         key=str(path)
         if key==self.local_cover_key: return
         self.local_cover_key=key; self.art_url=''; self.art=None; self.cover_station=None; self.cover.config(image='',text='♫')
+        token=self.pc_art_token
+        local=self.pc_mode
+        if local: self.pc_art_pending=True
         def done(im):
-            if self.local_cover_key!=key or self.radio_current or self.local_index is None or self.local_index>=len(self.local_queue) or str(self.local_queue[self.local_index])!=key: return
+            if token is not self.pc_art_token or self.local_cover_key!=key or self.radio_current or self.local_index is None or self.local_index>=len(self.local_queue) or str(self.local_queue[self.local_index])!=key: return
+            if local: self.pc_art_pending=False
             self.display_local_cover(im)
-        self.submit(lambda:folder_cover(path,MAIN_ART_SIZE),done,lambda _:None)
+        self.submit(lambda:folder_cover(path,1000 if local else MAIN_ART_SIZE),done,lambda _:done(None))
+
     def display_local_cover(self,im):
         if im is not None:
-            from PIL import ImageTk
+            from PIL import Image, ImageTk, ImageOps
+            if self.pc_mode:
+                self.pc_art_image=im
+                self.radio_album.config(text='')
+                self.cover_frame.config(width=394,height=394)
+                im=ImageOps.contain(im,(390,390),Image.Resampling.LANCZOS)
             self.art=ImageTk.PhotoImage(im); self.cover.config(image=self.art,text='')
 
     def open_service(self,url,command):
@@ -1733,18 +2317,73 @@ class App:
         index=next((i for i,st in enumerate(RADIO_CATALOG) if st[0]==name),-1)
         return CFG.parent/'station-logos'/f'{index}.png'
 
-    def update_logo(self,name,raw):
-        path=self.logo_path(name); path.parent.mkdir(parents=True,exist_ok=True); path.write_bytes(raw)
-        self.logo_refs.extend(v for k,v in self.station_icons.items() if k[0]==name); self.station_icons={k:v for k,v in self.station_icons.items() if k[0]!=name}
+    def logo_sources(self,name):
+        path=self.logo_path(name)
+        yield path
+        if name in DR_LOGOS:
+            yield LOGO_DIR/(DR_LOGOS[name]+'.png')
+        yield path.parent/'auto'/path.name
+
+    def logo_image(self,name,size):
+        from PIL import Image
+        for path in self.logo_sources(name):
+            try:
+                with Image.open(path) as im:
+                    if im.width*im.height>16_000_000: continue
+                    return im.convert('RGBA').resize((size,size),Image.Resampling.LANCZOS)
+            except (OSError,ValueError,Image.DecompressionBombError): continue
+        return station_image(name,size)
+
+    def toggle_logos(self):
+        self.cfg['auto_logos']=self.auto_logos.get()
+        self.save()
+        self.start_logos()
+
+    def start_logos(self):
+        if self.closed or self.logo_busy or not self.auto_logos.get(): return
+        todo=[(name,url) for name,_,url in RADIO_CATALOG
+              if not any(path.is_file() for path in self.logo_sources(name))]
+        self.logo_busy=True
+        def step():
+            if self.closed or not todo or not self.auto_logos.get():
+                self.logo_busy=False
+                return
+            name,url=todo.pop(0)
+            def complete(raw):
+                if self.closed: return
+                if raw and self.auto_logos.get():
+                    try: self.update_logo(name,raw,automatic=True)
+                    except OSError as err: self.note.config(text=str(err))
+                self.root.after(700,step)
+            self.submit(lambda:public_logo_for_station(name,url),complete,lambda _:complete(None))
+        step()
+
+    def update_logo(self,name,raw,automatic=False):
+        from tempfile import NamedTemporaryFile
+        path=self.logo_path(name)
+        if automatic:
+            if any(p.is_file() for p in self.logo_sources(name)): return
+            path=path.parent/'auto'/path.name
+        path.parent.mkdir(parents=True,exist_ok=True)
+        with NamedTemporaryFile(dir=path.parent,delete=False) as tmp:
+            tmp.write(raw)
+        Path(tmp.name).replace(path)
+        old=self.station_icons
+        self.station_icons={k:v for k,v in old.items() if k[0]!=name}
         if name in self.quick_logo_labels: self.quick_logo_labels[name].config(image=self.station_icon(name,38))
-        selection=self.fixed_radio.selection(); self.refresh_fixed_radio(); self.fixed_radio.selection_set([x for x in selection if self.fixed_radio.exists(x)])
+        iid=path.stem
+        if self.fixed_radio.exists(iid): self.fixed_radio.item(iid,image=self.station_icon(name,48))
         if self.cover_station==name: self.cover_station=None; self.show_station(name)
-        self.logo_refs.clear(); self.note.config(text=tr('Logo gemt for ')+name)
+        if not automatic: self.note.config(text=tr('Logo gemt for ')+name)
+
+    def save_lookup(self,name,raw):
+        try: self.update_logo(name,raw)
+        except OSError as err: self.error(err)
 
     def lookup_logo(self):
         st=self.selected_fixed_radio()
         if not st: self.error(tr('Vælg en radiostation')); return
-        self.note.config(text=tr('Søger i Radio Browser efter ')+st[0]); self.submit(lambda:public_logo_for_station(st[0],st[2]),lambda raw:self.update_logo(st[0],raw))
+        self.note.config(text=tr('Søger i Radio Browser efter ')+st[0]); self.submit(lambda:public_logo_for_station(st[0],st[2]),lambda raw:self.save_lookup(st[0],raw))
 
     def choose_logo(self):
         st=self.selected_fixed_radio()

@@ -1,3 +1,70 @@
+## Nyt i 0.16.6
+
+Ved DLNA-afspilning skifter Forrige og Næste mellem sangene i den valgte mappe. Undermapper springes over. Rækkefølgen bevares, når du bladrer videre i biblioteket. Hjem, miniafspilleren og fuldskærm bruger samme liste. Med Gentag alle kan du skifte fra sidste til første nummer og omvendt.
+
+## Nyt i 0.16.5
+
+Ved afspilning fra DLNA på pc eller WiiM viser appen titel, kunstner og cover fra musikserveren. Den prøver først nummerets billeder og derefter albummappens. Mangler billedet, kan den søge med kunstner og titel via iTunes, MusicBrainz og Cover Art Archive. Indstillingen for onlineopslag deles af DLNA og Musik på pc. Selve musikfilen og serveradressen sendes ikke til coveropslag.
+
+## Nyt i 0.16.4
+
+I fuldskærm (F11) findes Forrige, Afspil/Pause, Næste sang og Stop under lydgrafikken. Du bliver i fuldskærm, når du skifter nummer eller stopper. Næste sang kræver et næste nummer på listen. Ved live radio kan du stoppe afspilningen.
+
+## Nyt i 0.16.3
+
+Med Denne pc som lydudgang åbner Musik på pc automatisk Hjem, når du starter et nummer. Coveret vises i op til 390 pixels og fylder mere i fuldskærm. Appen bruger først coveret i musikfilen eller mappen. Mangler det, kan den sende kunstner og titel til iTunes og MusicBrainz og hente et omslag. Selve musikfilen sendes ikke. Slå funktionen fra under Musik på pc. Første gang følger indstillingen dit valg for radio.
+
+## Nyt i 0.16.2
+
+Albumcoveret på Hjem er øget fra 100 til 130 pixels. I fuldskærm tilpasses det skærmens størrelse op til 300 pixels. Stationslogoet og coveropslaget er uændrede.
+
+## Nyt i 0.16.1
+
+På Denne pc læser appen flere sangfelter fra mpv. Under afspilning af DR søger den desuden i DR's kanaldata efter det aktuelle musiknummer. Oplysninger kan være forsinkede eller utilgængelige. Der vises ikke et tilfældigt album under tale.
+
+Appen prøver iTunes først og derefter MusicBrainz og Cover Art Archive. Kun kunstner og titel bruges til coversøgning. Hjem viser, om oplysninger mangler, eller om et opslag skal gentages. Manglende billeder gemmes ikke som faste resultater. Under Radio kan du slå “Hent sanginfo og covers via DR, iTunes og MusicBrainz” fra.
+
+Teknisk reference for DR's dataformat og kanal-id'er: https://github.com/mikkelke/ma-dr-podcasts
+
+## Nyt i 0.16.0
+
+- Vælg Søjler, Spejl, Bølger eller Lysprikker på Hjem eller i fuldskærm. Appen husker valget, som også gælder miniafspilleren.
+- Tryk F11 for stort stationslogo, sangoplysninger, albumcover og grafik. Esc eller F11 lukker fuldskærm. Mellemrum skifter mellem pause og afspilning.
+- Sang og kunstner vises automatisk, når stationen sender oplysningerne. Appen læser også kombinerede felter som “kunstner – titel”. Dette er ikke lydgenkendelse.
+- Hvis der mangler et billede, sender appen kunstner og titel til MusicBrainz og forsøger at hente et matchende omslag fra Cover Art Archive. Slå det fra under Radio → Find albumcover online via MusicBrainz. Et match kan være en anden udgivelse af samme sang. Uden match vises stationslogoet fortsat.
+
+Pc-grafikken følger standardlydudgangen. WiiM viser en animation. Ved manglende metadata kan navn og billede mangle.
+
+## Nyt i 0.15.0
+
+Når du starter radio fra Radio eller Favoritter, åbner Hjem automatisk. Markér stadig en station med ét klik for at ændre logo eller gemme den. Dobbeltklik, tryk Enter i radiooversigten eller brug afspilningsknappen for at lytte.
+
+Hjem og miniafspilleren viser et frekvensspektrum under pc-afspilning. Bas er til venstre, diskant til højre. Appen bruger parec til at læse standardudgangens samlede lyd, inklusive andre programmers lyd, og beregner søjlerne lokalt med NumPy. Ingen lyd gemmes eller sendes videre. Mikrofonen bruges ikke. Ved pause stopper målingen. WiiM og systemer uden tilgængelig lydmåling viser en animation.
+
+## Nyt i 0.14.1
+
+Vælg **Denne pc – højttalere / hovedtelefoner**. Når der står **Systemlyd**, følger hovedvinduet og miniafspilleren Linux Mints standardudgang, også under pause. Lydstyrke og lyd fra/til virker begge veje. Appens skyder ændrer dermed også lydstyrken for andre programmer på samme udgang. Appen læser lydniveauet hvert halve sekund. Ved forstærkning over 100 % viser teksten den faktiske værdi, mens skyderen stopper ved 100 %.
+
+WiiM styres separat. Pc-synkronisering bruger pactl fra pulseaudio-utils med PulseAudio eller PipeWire via pipewire-pulse. Hvis systemlyden ikke er tilgængelig ved start, bruges afspillerens lokale lydstyrke. Appen prøver løbende igen.
+
+# Home Audio Player 0.14.0
+
+Radiooversigten viser nu 48-pixel ikoner. DR P1, P2, P3, P4, P5, P6 Beat og P8 Jazz har indbyggede logoer fra 2017. P4 Syd og P4 København bruger begge P4. Afspilleren og miniafspilleren viser samme stationslogo.
+
+Under Radio kan du slå **Hent logoer automatisk** fra eller vælge dit eget billede med **Vælg logobillede …**. Dine egne billeder har førsteprioritet. Appen slår som standard manglende logoer op hos Radio Browser med indbyggede streamadresser og stationsnavne. Den henter billeder fra eksterne HTTPS-servere. Personlige radiolinks indgår ikke i opslagene. Katalogbilleder kan mangle, være ældre eller være uofficielle. Appen bruger et navneikon, hvis den ikke finder et billede. Automatiske billeder gemmes i station-logos/auto under appens indstillingsmappe.
+
+## Logoer
+
+DR, 2017. Wikimedia Commons angiver disse filer som public domain (PD-textlogo). Varemærker tilhører rettighedshaverne. Appen er uafhængig af DR.
+
+- https://commons.wikimedia.org/wiki/File:DR_P1_2017_logo.png
+- https://commons.wikimedia.org/wiki/File:DR_P2_2017_logo.png
+- https://commons.wikimedia.org/wiki/File:DR_P3_2017_logo.png
+- https://commons.wikimedia.org/wiki/File:DR_P4_2017_logo.png
+- https://commons.wikimedia.org/wiki/File:DR_P5_2017_logo.png
+- https://commons.wikimedia.org/wiki/File:DR_P6_Beat_2017_logo.png
+- https://commons.wikimedia.org/wiki/File:DR_P8_2017_Jazz_logo.png
+
 # Changes from upstream WiiM Play 0.2
 
 Original developer: Scott Shumate (ShumaTech). Copyright (C) 2024 ShumaTech.

@@ -125,7 +125,14 @@ default:return 0;}}
   artImage=new ImageView(this);artImage.setScaleType(ImageView.ScaleType.CENTER_CROP);artImage.setVisibility(View.GONE);
   wave=new SpectrumView(this);
   volumeLabel=text(tr("Telefonens lydstyrke","Phone volume","Telefonlautstärke"),15,mint);volumeLabel.setOnClickListener(v->volumeDialog());volumeLabel.setGravity(Gravity.CENTER);volumeLabel.setBackground(shape(panel,12));updateVolume();handler.post(volumeTick);
-  mini=text("Ⅱ  "+tr("Vælg musik eller radio","Choose music or radio","Musik oder Radio wählen"),14,mint);mini.setSingleLine(true);mini.setEllipsize(android.text.TextUtils.TruncateAt.END);mini.setOnClickListener(v->home());miniRow=row();miniRow.setBackground(shape(panel,14));miniLogo=new ImageView(this);miniLogo.setVisibility(View.GONE);miniLogo.setBackground(shape(Color.WHITE,8));miniRow.addView(miniLogo,new LinearLayout.LayoutParams(dp(42),dp(42)));miniRow.addView(mini,new LinearLayout.LayoutParams(0,dp(46),1));miniRow.addView(button("▶ / Ⅱ",this::toggle),new LinearLayout.LayoutParams(dp(72),dp(44)));root.addView(miniRow);
+  mini=text("Ⅱ  "+tr("Vælg musik eller radio","Choose music or radio","Musik oder Radio wählen"),14,mint);mini.setSingleLine(true);mini.setEllipsize(android.text.TextUtils.TruncateAt.END);mini.setOnClickListener(v->home());miniRow=row();miniRow.setBackground(shape(panel,14));miniLogo=new ImageView(this);miniLogo.setVisibility(View.GONE);miniLogo.setBackground(shape(Color.WHITE,8));miniRow.addView(miniLogo,new LinearLayout.LayoutParams(dp(42),dp(42)));miniInfo=column();miniInfo.addView(mini,new LinearLayout.LayoutParams(-1,dp(32)));
+  miniRow.addView(miniInfo,new LinearLayout.LayoutParams(0,-2,1));
+  miniVolume=button("",this::volumeDialog);updateVolume();
+  miniRow.addView(miniVolume,new LinearLayout.LayoutParams(dp(52),dp(44)));
+  miniRow.addView(button("│◀",()->step(-1)),new LinearLayout.LayoutParams(dp(38),dp(44)));
+  miniRow.addView(button("▶Ⅱ",this::toggle),new LinearLayout.LayoutParams(dp(42),dp(44)));
+  miniRow.addView(button("▶│",()->step(1)),new LinearLayout.LayoutParams(dp(38),dp(44)));
+  root.addView(miniRow);
   navigation();accent(null);
   query=new EditText(this);query.setSingleLine();query.setHint(tr("Søg radio","Search radio","Sender suchen"));query.setTextColor(ink);query.setHintTextColor(muted);list=column();
   try(BufferedReader r=new BufferedReader(new InputStreamReader(getAssets().open("radio.txt"),"UTF-8"))){String line;while((line=r.readLine())!=null){String[] a=line.split("\\|",2);if(a.length==2)stations.add(a);}}catch(Exception e){report(e.toString());}
@@ -373,8 +380,8 @@ default:return 0;}}
   refreshTools();
  }
  void refreshTools(){
-  if(!page.equals("home")||songLine==null)return;
   if(foregroundUI)wave.sync();
+  if(!page.equals("home")||songLine==null)return;
   String track=remoteSong;
   if(ip.isEmpty()){
    duration=0;position=0;track=playback==null?"":playback.song;
@@ -393,6 +400,8 @@ default:return 0;}}
   qualityLine.setText(streamInfo);qualityLine.setVisibility(streamInfo.isEmpty()?View.GONE:View.VISIBLE);
   if(isStation())track=pictures.radio(track);
   else if(!pictures.localTitle.isEmpty()&&!pictures.localTitle.equals(current))track=pictures.localTitle;
+  if(isStation()&&playing&&track.isEmpty())track=tr("Ingen sangoplysninger","No song information","Keine Titelinformationen");
+  if(isStation()&&pictures.retry>0)track+="  ·  "+tr("Prøver cover igen","Retrying cover","Cover wird erneut gesucht");
   songLine.setText(track);songLine.setVisibility(track.isEmpty()?View.GONE:View.VISIBLE);
   boolean canSeek=duration>0&&(ip.isEmpty()||streaming()||!isStation());
   seek.setVisibility(canSeek?View.VISIBLE:View.GONE);timeLine.setVisibility(seek.getVisibility());
@@ -531,7 +540,8 @@ default:return 0;}}
   dialog.setButton(DialogInterface.BUTTON_POSITIVE,"OK",(d,w)->d.dismiss());dialog.show();
  }
  boolean tablet,full,foregroundUI;
- LinearLayout shell,header,miniRow,nav;
+ LinearLayout shell,header,miniRow,nav,miniInfo;
+ Button miniVolume;
  Button playButton;
  int baseAccent,normalFlags,artToken;
  Uri artworkUri;
@@ -663,7 +673,11 @@ default:return 0;}}
     }else{prefs.edit().putInt("spectrum",i).apply();settings();}
    }).show()));
  }
- void reset(String p){if(full&&!p.equals("home"))immersive(false);page=p;highlight();body.removeAllViews();scroll.scrollTo(0,0);}
+ void reset(String p){if(full&&!p.equals("home"))immersive(false);page=p;highlight();body.removeAllViews();scroll.scrollTo(0,0);
+  if(!p.equals("home")){
+   wave.setVisibility(prefs.getInt("spectrum",0)==2?View.GONE:View.VISIBLE);
+   attach(miniInfo,wave,new LinearLayout.LayoutParams(-1,dp(22)));
+  }}
  void home(){
   reset("home");dragging=false;
   LinearLayout top=row();
@@ -1055,7 +1069,9 @@ default:return 0;}}
  manual.apply();
  short[] range=eq.getBandLevelRange();for(short i=0;i<eq.getNumberOfBands();i++){final short band=i;TextView label=text((eq.getCenterFreq(i)/1000)+" Hz",14,ink);layout.addView(label);SeekBar slider=new SeekBar(this);slider.setMax(range[1]-range[0]);slider.setProgress(eq.getBandLevel(i)-range[0]);layout.addView(slider);slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}public void onProgressChanged(SeekBar s,int p,boolean user){if(user)try{short level=(short)(p+range[0]);eq.setBandLevel(band,level);prefs.edit().putInt("curve",1).putInt("eq"+band,level).apply();}catch(Exception ignored){}}});}ScrollView sc=new ScrollView(this);sc.addView(layout);new AlertDialog.Builder(this).setTitle("Equalizer").setView(sc).setPositiveButton(tr("Luk","Close","Schließen"),null).show();}
  int phoneVolume(){int max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);return max<=0?0:Math.round(100f*audio.getStreamVolume(AudioManager.STREAM_MUSIC)/max);}
- void updateVolume(){if(level!=null&&!level.isPressed())level.setProgress(ip.isEmpty()?audio.getStreamVolume(3):Math.max(0,remoteVolume));if(volumeLabel!=null)volumeLabel.setText(tr("Telefonens lydstyrke: ","Phone volume: ","Telefonlautstärke: ")+phoneVolume()+" %"+(ip.isEmpty()?"":remoteVolume>=0?"  ·  WiiM: "+remoteVolume+" %"+(wiimMuted?" 🔇":""):"  ·  WiiM"));}
+ void updateVolume(){
+  if(miniVolume!=null)miniVolume.setText(ip.isEmpty()?(audio.isStreamMute(3)?"🔇":phoneVolume()+"%"):(wiimMuted?"🔇":remoteVolume<0?"♪":remoteVolume+"%"));
+  if(level!=null&&!level.isPressed())level.setProgress(ip.isEmpty()?audio.getStreamVolume(3):Math.max(0,remoteVolume));if(volumeLabel!=null)volumeLabel.setText(tr("Telefonens lydstyrke: ","Phone volume: ","Telefonlautstärke: ")+phoneVolume()+" %"+(ip.isEmpty()?"":remoteVolume>=0?"  ·  WiiM: "+remoteVolume+" %"+(wiimMuted?" 🔇":""):"  ·  WiiM"));}
  final Runnable volumeTick=new Runnable(){public void run(){if(disposed)return;int v=phoneVolume();lastPhoneVolume=v;updateVolume();refreshTools();handler.postDelayed(this,450);}};
  String stationCountry(String n){if(directory.custom(n))return directory.region(n);if(n.startsWith("SR "))return tr("Sverige","Sweden","Schweden");if(n.startsWith("NRK"))return tr("Norge","Norway","Norwegen");if(n.startsWith("WDR")||n.equals("1LIVE")||n.equals("COSMO")||n.equals("Deutschlandfunk"))return tr("Tyskland","Germany","Deutschland");if(n.equals("Radio Caroline"))return tr("Storbritannien","United Kingdom","Großbritannien");if(n.startsWith("France")||n.equals("franceinfo")||n.equals("FIP")||n.startsWith("Mouv"))return tr("Frankrig","France","Frankreich");if(n.startsWith("NPO"))return tr("Nederlandene","Netherlands","Niederlande");if(n.startsWith("Radio Swiss"))return tr("Schweiz","Switzerland","Schweiz");if(n.startsWith("SomaFM"))return "USA";return tr("Danmark","Denmark","Dänemark");}
  void chooseCountry(){String[] a={tr("Alle lande","All countries","Alle Länder"),tr("Danmark","Denmark","Dänemark"),tr("Sverige","Sweden","Schweden"),tr("Norge","Norway","Norwegen"),tr("Tyskland","Germany","Deutschland"),tr("Storbritannien","United Kingdom","Großbritannien"),tr("Frankrig","France","Frankreich"),tr("Nederlandene","Netherlands","Niederlande"),tr("Schweiz","Switzerland","Schweiz"),"USA"};LinkedHashSet<String> countries=new LinkedHashSet<>(Arrays.asList(a));

@@ -240,7 +240,11 @@ public class PlaybackService extends Service {
   Uri next=queue.get(index);open(next,displayName(next));return true;
  }
  boolean advance(){if(queue.isEmpty())return false;if(repeatOne&&index>=0)return true;if(shuffle&&queue.size()>1){index=(index+1+random.nextInt(queue.size()-1))%queue.size();return true;}if(index+1<queue.size()){index++;return true;}if(repeat){index=0;return true;}return false;}
- void step(int n){if(index>=0&&index+n>=0&&index+n<queue.size()){index+=n;if(remote()){playOn(destination,protocol,queue,index,repeat,shuffle);return;}Uri u=queue.get(index);open(u,displayName(u));}}
+ void step(int n){
+  if(index<0||queue.size()<2)return;
+  int target=index+n;
+  if(repeat)target=Math.floorMod(target,queue.size());
+  if(target>=0&&target<queue.size()){index=target;if(remote()){playOn(destination,protocol,queue,index,repeat,shuffle);return;}Uri u=queue.get(index);open(u,displayName(u));}}
  void resumePlayback(){if(radio!=null){if(audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED)radio.play();return;}if(remote()){pausedByUser=false;command("setPlayerCmd:resume");return;}if(player!=null&&ready)try{if(audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED){player.start();playing=true;status=tr("Afspiller","Playing","Wiedergabe");publish();}}catch(Exception ignored){}}
  void pause(){if(radio!=null){radio.pause();return;}if(remote()){pausedByUser=true;command("setPlayerCmd:pause");return;}if(player!=null&&ready)try{if(player.isPlaying())player.pause();playing=false;status="Pause";publish();}catch(Exception ignored){}}
  void toggle(){if(playing)pause();else resumePlayback();}

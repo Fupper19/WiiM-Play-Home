@@ -48,6 +48,6 @@ public class MusicTest {
   }
   f.index=0;f.step(1);assertEquals(second,f.source);f.step(-1);assertEquals(first,f.source);
   f.playing=false;assertFalse(f.playNext());assertEquals(2,f.opens);
-  f.playing=true;assertTrue(f.playNext());assertEquals(second,f.source);assertFalse(f.playNext());assertEquals(3,f.opens);
+  f.playing=true;assertTrue(f.playNext());assertEquals(second,f.source);assertFalse(f.playNext());assertEquals(3,f.opens);f.repeat=true;f.step(1);assertEquals(first,f.source);f.step(-1);assertEquals(second,f.source);
  }
 }

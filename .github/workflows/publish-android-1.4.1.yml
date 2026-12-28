@@ -1,0 +1,50 @@
+name: Publish Android 1.4.1
+on:
+  push:
+    branches: [publish-android-1.4.1]
+    paths: ['.github/workflows/publish-android-1.4.1.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'Fupper19/WiiM-Play-Home'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      GH_REPO: Fupper19/WiiM-Play-Home
+      GH_TOKEN: ${{ github.token }}
+      APK: Home-Audio-Player-Android-1.4.1.apk
+      HASH: 5c2fbbf8855746fa24508b27d2b957749038c6780ca8c859806bf38761a63710
+    steps:
+      - name: Verify the tested Android build
+        run: |
+          gh run download 52397003408 -n Home-Audio-Player-Android
+          mv Home-Audio-Player-Android-1.4.1-beta2.apk "$APK"
+          echo "$HASH  $APK" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$APK"
+      - name: Publish Android 1.4.1
+        run: |
+          cat > notes.md <<'END'
+          Home Audio Player 1.4.1 for Android 8.0+
+
+          - Music from the phone and DLNA libraries now includes cover art, title, artist and album on compatible DLNA, WiiM and Cast players.
+          - Smaller JPEG images, retries and support for partial image downloads improve cover display during track changes.
+          - The receiver must support displaying artwork. WiiM uses UPnP when available.
+
+          This is the tested 1.4.1 Beta 2 APK with its original app label, package ID and debug signature. No reinstall is needed if you already use Beta 2.
+
+          Dansk · Har du allerede 1.4.1 Beta 2, behøver du ikke installere igen. Albumcover og sangoplysninger følger nu med musikken til kompatible netværksafspillere.
+          END
+          if ! gh release view android-1.4.1 >/dev/null 2>&1; then
+            gh release create android-1.4.1 --target eb285b31c73f57833a1bdfa8a5f3f697e4258f71 --latest=false --title "Home Audio Player 1.4.1 for Android" --notes-file notes.md "$APK" SHA256SUMS
+          fi
+      - name: Verify public APK download without login
+        run: |
+          gh release view android-1.4.1 --json isDraft,isPrerelease,url
+          for i in 1 2 3 4 5; do
+            if curl -fsSL "https://github.com/$GH_REPO/releases/download/android-1.4.1/$APK" -o public.apk && echo "$HASH  public.apk" | sha256sum -c -; then exit 0; fi
+            sleep 5
+          done
+          exit 1

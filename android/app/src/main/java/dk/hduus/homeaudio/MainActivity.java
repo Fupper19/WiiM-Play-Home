@@ -1019,7 +1019,7 @@ default:return 0;}}
   if(playback!=null&&playback.transferring)return;
   if(addr.equals(ip)){rememberOutput(addr);return;}
   if(playback!=null&&playback.playing&&playback.source!=null&&
-      (ip.isEmpty()&&playback.hasLocal()||addr.isEmpty()&&streaming())){
+      (ip.isEmpty()&&playback.hasLocal()||streaming())){
    report(tr("Skifter lydudgang…","Switching output…","Ausgabewechsel…"));
    playback.switchOutput(addr,schemes.getOrDefault(addr,"https"));return;
   }
@@ -1028,14 +1028,14 @@ default:return 0;}}
   title.setText(tr("Vælg musik eller radio","Choose music or radio","Musik oder Radio wählen"));
   report(tr("Klar","Ready","Bereit"));active(false);refreshArt();
  }
- void playRadio(String[] s){if(!page.equals("home"))home();else scroll.scrollTo(0,0);rememberOutput(ip);remoteSong="";extraSong="";wiimQuality="";nextMeta=0;duration=0;if(streaming())playback.finish();index=-1;recentStation=s[0];prefs.edit().putString("recent",recentStation).apply();current=s[0];title.setText(current);refreshArt();if(ip.isEmpty())playLocal(Uri.parse(s[1]));
+ void playRadio(String[] s){cast.attempt++;if(!page.equals("home"))home();else scroll.scrollTo(0,0);rememberOutput(ip);remoteSong="";extraSong="";wiimQuality="";nextMeta=0;duration=0;if(streaming())playback.finish();index=-1;recentStation=s[0];prefs.edit().putString("recent",recentStation).apply();current=s[0];title.setText(current);refreshArt();if(ip.isEmpty())playLocal(Uri.parse(s[1]));
  else if(playback!=null){
   startService(new Intent(this,PlaybackService.class));
   playback.playRemote(ip,schemes.getOrDefault(ip,"https"),files,-1,repeat,shuffle,Uri.parse(s[1]),s[0]);
  }else notice(tr("Prøv igen","Try again","Erneut versuchen"));}
  void pick(){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("audio/*");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);startActivityForResult(i,42);}
  @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==82&&result==RESULT_OK&&data!=null&&data.getData()!=null){logos.save(data.getData());return;}if(request!=42||result!=RESULT_OK||data==null)return;files.clear();if(data.getClipData()!=null){for(int i=0;i<data.getClipData().getItemCount();i++)rememberFile(data.getClipData().getItemAt(i).getUri());}else if(data.getData()!=null)rememberFile(data.getData());if(!files.isEmpty()){index=0;playFile();home();}}
- void playFile(){rememberOutput(ip);remoteSong="";extraSong="";wiimQuality="";nextMeta=0;duration=0;Uri u=files.get(index);String name=u.getLastPathSegment();try(android.database.Cursor c=getContentResolver().query(u,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())name=c.getString(0);}catch(Exception ignored){}if(playback!=null&&playback.tracks.containsKey(u))name=playback.displayName(u);title.setText(name);current=name;refreshArt();loadCover(u);if(ip.isEmpty())playLocal(u);
+ void playFile(){cast.attempt++;rememberOutput(ip);remoteSong="";extraSong="";wiimQuality="";nextMeta=0;duration=0;Uri u=files.get(index);String name=u.getLastPathSegment();try(android.database.Cursor c=getContentResolver().query(u,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())name=c.getString(0);}catch(Exception ignored){}if(playback!=null&&playback.tracks.containsKey(u))name=playback.displayName(u);title.setText(name);current=name;refreshArt();loadCover(u);if(ip.isEmpty())playLocal(u);
  else if(playback!=null){
   startService(new Intent(this,PlaybackService.class));
   playback.playOn(ip,schemes.getOrDefault(ip,"https"),files,index,repeat,shuffle);
@@ -1059,7 +1059,7 @@ default:return 0;}}
  void beginPlayback(Uri u,String name){try{startService(new Intent(this,PlaybackService.class));playback.begin(u,name,files,index,repeat,shuffle);}catch(Exception e){report(tr("Afspilningsfejl: ","Playback error: ","Wiedergabefehler: ")+e.getMessage());}}
  void playLocal(Uri u){if(playback==null){pendingAudio=u;pendingTitle=String.valueOf(title.getText());report(tr("Indlæser...","Loading...","Laden..."));return;}beginPlayback(u,String.valueOf(title.getText()));}
  void toggle(){if(streaming()){playback.toggle();return;}if(!ip.isEmpty()){send("setPlayerCmd:onepause");return;}if(playback!=null)playback.toggle();}
- void stop(){if(streaming()){playback.stopPlayback();active(false);report(tr("Stoppet","Stopped","Gestoppt"));}else if(!ip.isEmpty())send("setPlayerCmd:stop");else{release();report(tr("Stoppet","Stopped","Gestoppt"));}}
+ void stop(){cast.attempt++;if(streaming()){playback.stopPlayback();active(false);report(tr("Stoppet","Stopped","Gestoppt"));}else if(!ip.isEmpty())send("setPlayerCmd:stop");else{release();report(tr("Stoppet","Stopped","Gestoppt"));}}
  void step(int n){if(streaming()){playback.step(n);return;}if(!ip.isEmpty()){send("setPlayerCmd:"+(n>0?"next":"prev"));return;}if(playback!=null)playback.step(n);}
  Button eqButton;
  String eqLabel(){if(Renderer.other(ip))return tr("Lydstyrke","Volume","Lautstärke");return "Equalizer  ·  "+prefs.getString("profile:"+ip,ip.isEmpty()?tr("Vælg","Choose","Wählen"):"WiiM")+"  ▾";}

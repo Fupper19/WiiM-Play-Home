@@ -75,7 +75,7 @@ public class PlaybackService extends Service {
   }
  }
  void switchOutput(String host,String scheme){
-  if(transferring||!playing||source==null||destination.equals(host)||(!host.isEmpty()&&remote()))return;
+  if(transferring||!playing||source==null||destination.equals(host))return;
   int id=++transferId;
   transferring=true;
   if(host.isEmpty())toPhone(id);
@@ -105,10 +105,11 @@ public class PlaybackService extends Service {
  long localDuration(){return player.getDuration();}
  void toSpeaker(int id,String host,String scheme){
   Uri track=source;String label=name;
+  String old=destination,oldProtocol=protocol;TrackServer previous=stream;
   boolean live=index<0;
   long at=0,length=0;
   try{
-   if(!live){at=localPosition();length=localDuration();}
+   if(!live){at=remote()?lastAt:localPosition();length=remote()?lastDuration:localDuration();}
   }catch(Exception e){transferFailed(id);return;}
   long when=SystemClock.elapsedRealtime(),offset=at,total=length;
   network.execute(()->{
@@ -137,6 +138,13 @@ public class PlaybackService extends Service {
       network.execute(()->discard(host,scheme,opened,true));return;
      }
      transferring=false;releasePlayer();audio.abandonAudioFocusRequest(focus);
+     if(!old.isEmpty()){
+      network.execute(()->{
+       boolean same=false;
+       try{same=Renderer.address(old).equals(Renderer.address(host));}catch(Exception ignored){}
+       discard(old,oldProtocol,previous,!same);
+      });
+     }
      destination=host;protocol=scheme;stream=opened;lastAt=pos;lastDuration=total;
      stopped=0;pausedByUser=false;ready=playing=true;status=Renderer.other(host)?Renderer.label(host):"WiiM · "+host;
      publish();watchTrack(++generation,host,scheme,0,true);
@@ -256,6 +264,7 @@ public class PlaybackService extends Service {
      long at=j.optLong("curpos",-1),duration=j.optLong("totlen",0);
      main.post(()->{
       if(token!=generation)return;
+      if(transferring){watchTrack(token,a,scheme,0,started);return;}
       if(state.equals("error")){remoteError();return;}
       if(state.equals("pause")||state.equals("paused")){pausedByUser=true;stopped=0;}
       if(state.equals("play")||state.equals("playing")){
@@ -281,7 +290,7 @@ public class PlaybackService extends Service {
      });
     }catch(Exception e){main.post(()->{
      if(token!=generation)return;
-     if(misses>=5)remoteError();else watchTrack(token,a,scheme,misses+1,started);
+     if(transferring)watchTrack(token,a,scheme,0,started);else if(misses>=5)remoteError();else watchTrack(token,a,scheme,misses+1,started);
     });}
    });
   },1500);

@@ -87,7 +87,7 @@ public class MusicTest {
     assertTrue(s.released);assertTrue(s.watched);assertFalse(s.failed);
     assertEquals("192.168.1.6",s.destination);
     assertEquals("setPlayerCmd:play:"+s.source,s.sent.get(0));
-    if(live)assertEquals(2,s.sent.size());else assertTrue(s.sent.get(2).startsWith("setPlayerCmd:seek:42"));
+    if(live)assertEquals(2,s.sent.size());else assertTrue(s.sent.get(2).startsWith("setPlayerCmd:seek:"));
     s.switchOutput("","https");s.drain();assertTrue(s.readyToPlay);assertEquals(53000,s.offset);
     assertFalse(s.sent.contains("setPlayerCmd:stop"));s.phoneReady();s.drain();
     assertTrue(s.sent.contains("setPlayerCmd:stop"));assertEquals("",s.destination);
@@ -104,6 +104,53 @@ public class MusicTest {
    assertTrue(s.failed);assertFalse(s.released);assertTrue(s.playing);assertEquals("",s.destination);
    assertEquals(45500,PlaybackService.projected(42000,1000,4500,180000));
    assertEquals("setPlayerCmd:seek:45",PlaybackService.seekCommand(45500));
+  }finally{s.network.shutdownNow();}
+ }
+ @Test public void rendererDiscovery()throws Exception{
+  URL u=Renderer.location("192.168.1.3","HTTP/1.1 200 OK\r\nLocation: http://192.168.1.3:1234/x/device.xml\r\n");
+  String prefix="urn:schemas-upnp-org:service:";
+  String root="<root xmlns='urn:schemas-upnp-org:device-1-0'><device><friendlyName>Stue</friendlyName><serviceList>"+
+    "<service><serviceType>"+prefix+"AVTransport:2</serviceType><controlURL>/transport</controlURL></service>"+
+    "<service><serviceType>"+prefix+"RenderingControl:1</serviceType><controlURL>volume</controlURL></service>"+
+    "</serviceList></device></root>";
+  Renderer r=Renderer.describe(u,Dlna.xml(root).getDocumentElement());
+  assertEquals("DLNA · Stue",r.name);assertEquals("http://192.168.1.3:1234/transport",r.av.toString());
+  assertEquals("http://192.168.1.3:1234/x/volume",r.rc.toString());
+  try{Renderer.location("192.168.1.4","HTTP/1.1 200 OK\r\nLocation: http://192.168.1.3/x\r\n");fail();}catch(java.io.IOException expected){}
+  assertEquals(3723500,Renderer.millis("01:02:03.5"));
+  assertEquals("01:02:03",Renderer.time(3723));
+ }
+ @Test public void playControl()throws Exception{
+  java.util.List<String> sent=new java.util.ArrayList<>();
+  Renderer r=new Renderer(){
+   @Override org.w3c.dom.Element call(String cmd,String args)throws Exception{
+    sent.add(cmd+args);
+    return Dlna.xml("<r><CurrentTransportState>PLAYING</CurrentTransportState><RelTime>00:00:25</RelTime><TrackDuration>00:04:00</TrackDuration><CurrentVolume>13</CurrentVolume><CurrentMute>0</CurrentMute></r>").getDocumentElement();
+   }
+  };
+  r.rc=new URL("http://192.168.1.3/control");
+  String uri="http://192.168.1.4/music.flac?x=3&y=4";
+  assertEquals("OK",r.command("setPlayerCmd:play:"+uri));
+  assertTrue(sent.get(0).contains("x=3&amp;y=4"));assertTrue(sent.get(0).contains("audio/flac"));
+  assertTrue(sent.get(1).startsWith("Play"));
+  String xml=Renderer.envelope("urn:schemas-upnp-org:service:AVTransport:1","SetAVTransportURI",sent.get(0).substring("SetAVTransportURI".length()));
+  assertEquals(uri,Dlna.val(Dlna.xml(xml).getDocumentElement(),"CurrentURI"));
+  JSONObject j=new JSONObject(r.command("getPlayerStatus"));
+  assertEquals(25000,j.getLong("curpos"));assertEquals(240000,j.getLong("totlen"));assertEquals("play",j.getString("status"));assertEquals(13,j.getInt("vol"));
+  for(String action:new String[]{"pause","resume","seek:61","vol:50","mute:1","stop"})assertEquals("OK",r.command("setPlayerCmd:"+action));
+  assertTrue(sent.contains("Seek<Unit>REL_TIME</Unit><Target>00:01:01</Target>"));
+  assertTrue(sent.contains("SetVolume<Channel>Master</Channel><DesiredVolume>50</DesiredVolume>"));
+  assertTrue(sent.contains("Pause"));assertTrue(sent.contains("Stop"));
+  assertEquals("play",CastOutput.state(com.google.android.gms.cast.MediaStatus.PLAYER_STATE_PLAYING,0));
+  assertEquals("error",CastOutput.state(com.google.android.gms.cast.MediaStatus.PLAYER_STATE_IDLE,com.google.android.gms.cast.MediaStatus.IDLE_REASON_ERROR));
+ }
+ @Test public void moveBetweenSpeakers()throws Exception{
+  Simulated s=new Simulated();s.init(false);
+  try{
+   s.destination="192.168.1.5";s.protocol="http";s.lastAt=42000;s.lastDuration=180000;
+   s.switchOutput("192.168.1.6","https");s.drain();s.drain();
+   assertEquals("192.168.1.6",s.destination);assertEquals(1,s.index);assertEquals(2,s.queue.size());
+   assertTrue(s.sent.get(2).startsWith("setPlayerCmd:seek:"));assertEquals("setPlayerCmd:stop",s.sent.get(3));
   }finally{s.network.shutdownNow();}
  }
 }

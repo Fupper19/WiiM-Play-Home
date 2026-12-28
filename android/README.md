@@ -1,23 +1,27 @@
-# Home Audio Player for Android 1.3
+# Home Audio Player for Android 1.4
 
 [All platforms](../README.md) · [Linux Mint edition](../linux/README.md)
 
-**[Download the Android APK](https://github.com/Fupper19/WiiM-Play-Home/releases/download/android-1.3-beta9/Home-Audio-Player-Android-1.3-beta9.apk)** · [Release notes and SHA-256](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/android-1.3-beta9)
+**[Download the Android APK](https://github.com/Fupper19/WiiM-Play-Home/releases/download/android-1.4/Home-Audio-Player-Android-1.4.apk)** · [Release notes and SHA-256](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/android-1.4)
 
-Play radio and local music on your phone, tablet or compatible WiiM speakers. Connect to the same Wi-Fi network as your speaker and choose **Output → Discover WiiM / AirPlay**. You can also enter its local IPv4 address.
+Play radio, local tracks and DLNA libraries on your phone, tablet, WiiM or compatible DLNA and Google Cast receivers. Connect to the same Wi-Fi and select **Output → Find devices**. You can also enter a WiiM's local IPv4 address.
 
 - 51 built-in stations, Radio Browser search, custom streams and favorites
-- Music library, playlists, album art and fullscreen playback
-- WiiM Mini discovery, multiroom volume, equalizer and sleep timer
+- Radio logos, track information, album covers, four visualizers and full-screen controls
+- Automatic queue advance, repeat, shuffle and playback transfer where the receiver supports seeking
+- WiiM Mini discovery, WiiM multiroom, equalizer and sleep timer
 - Danish, English and German interfaces with light, dark and automatic themes
 
-Requires Android 8.0 or later. This release uses the exact tested Beta 9 APK, including its original filename, app label and debug signature. If you already have Beta 9, no reinstall is needed.
+Requires Android 8.0 or later. This release uses the tested 1.4 Beta 4 APK with its original app label, package ID and debug signature. If you already use 1.4 Beta 4, no reinstall is needed.
 
 ## Installation
 
-1. Open the APK on an Android phone or tablet. Allow installation from the download app if Android asks.
-2. Open Home Audio Player and choose phone playback or a WiiM device.
+1. Open the downloaded APK on Android and approve installation if prompted.
+2. Select your output. Choose **Music → DLNA** for a network library, or choose a station under **Radio**.
 3. For local audio, use the file picker or grant library access. Microphone permission is optional for the audio spectrum.
+4. Tap **Exit** or dismiss the app from recent apps to stop playback. Minimize to keep listening.
+
+Online cover search sends artist and title to Apple and optionally MusicBrainz. Disable online covers and DR information in Settings. See [radio logo credits](BETA14.md).
 
 Use a trusted local network. The WiiM controller accepts self-signed certificates on private IPv4 addresses. AirPlay discovery helps identify receivers. The app does not transmit AirPlay audio.
 

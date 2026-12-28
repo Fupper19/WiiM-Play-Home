@@ -120,10 +120,10 @@ final class Artwork {
   }
   return result;
  }
- String dr="",last="",localTitle="";
+ String dr="",last="",localTitle="",wiimArt="",lastArt="";
  long nextDR,retry;
  int lookup;
- void reset(){dr=last=localTitle="";nextDR=retry=0;lookup++;}
+ void reset(){dr=last=localTitle=wiimArt=lastArt="";nextDR=retry=0;lookup++;}
  boolean enabled(){return a.prefs.getBoolean("onlineArt",true);}
  String radio(String raw){
   String station=a.current;int token=a.artToken;
@@ -140,13 +140,16 @@ final class Artwork {
   }
   String song=parse(station,raw);
   if(!dr.isEmpty()&&!song.contains(" — "))song=dr;
-  if(!song.equals(last)||now>=retry&&retry>0){
+  if(!song.equals(last)&&!last.isEmpty()&&wiimArt.equals(lastArt))wiimArt="";
+  if(!song.equals(last)||!lastArt.equals(wiimArt)||now>=retry&&retry>0){
    if(!song.equals(last))a.stationArt();
-   last=song;retry=0;int req=++lookup;
-   if(enabled()&&song.contains(" — ")){
-    String target=song;
+   last=song;lastArt=wiimArt;retry=0;int req=++lookup;
+   if(enabled()&&(song.contains(" — ")||!wiimArt.isEmpty())){
+    String target=song,url=wiimArt;
     a.background.execute(()->{
-     Bitmap b=online(target);
+     Bitmap direct=null;
+     if(!url.isEmpty())try{direct=decode(get(url));}catch(Exception ignored){}
+     Bitmap b=direct!=null?direct:online(target);
      a.ui(()->{if(req==lookup&&token==a.artToken){
       if(b!=null)display(b);else retry=android.os.SystemClock.elapsedRealtime()+60000;
      }});
@@ -164,6 +167,7 @@ final class Artwork {
   if(uri==null||uri.equals(a.artworkUri))return;
   a.artworkUri=uri;int token=++a.artToken;
   Dlna.Entry t=a.playback==null?null:a.playback.tracks.get(uri);
+  String displayName=a.current;
   localTitle=t==null?"":t.label();
   a.background.execute(()->{
    Bitmap b=null;String song=t==null?"":t.label();
@@ -176,11 +180,17 @@ final class Artwork {
      if(title!=null)song=PlayerTools.song(artist==null?"":artist,title);
      b=decode(mm.getEmbeddedPicture());
     }catch(Exception ignored){}finally{try{mm.release();}catch(Exception ignored){}}
+    if(b==null&&"file".equals(uri.getScheme())&&uri.getPath()!=null){
+     File parent=new File(uri.getPath()).getParentFile();
+     for(String name:new String[]{"cover.jpg","folder.jpg","front.jpg","cover.png","Folder.jpg"})try(InputStream in=new FileInputStream(new File(parent,name))){
+      b=decode(read(in));if(b!=null)break;
+     }catch(Exception ignored){}
+    }
     if(b==null&&android.os.Build.VERSION.SDK_INT>=29)try{b=a.getContentResolver().loadThumbnail(uri,new android.util.Size(900,900),null);}catch(Exception ignored){}
     if(b==null)try(android.database.Cursor c=a.getContentResolver().query(uri,new String[]{"album_id"},null,null,null)){
      if(c!=null&&c.moveToFirst())try(InputStream in=a.getContentResolver().openInputStream(Uri.parse("content://media/external/audio/albumart/"+c.getLong(0)))){b=decode(read(in));}
     }catch(Exception ignored){}
-    if(song.isEmpty())song=parse("",String.valueOf(uri.getLastPathSegment()).replaceFirst("\\.[^.]+$",""));
+    if(song.isEmpty())song=parse("",displayName.replaceFirst("\\.[^.]+$",""));
    }
    String label=song;
    a.ui(()->{if(token==a.artToken)localTitle=label;});

@@ -39,7 +39,9 @@ public class PlaybackService extends Service {
  boolean completed(long at,long duration){
   long total=duration>0?duration:lastDuration;
   long pos=Math.max(at,lastAt);
-  return !pausedByUser&&(total>0?pos>=Math.max(total*8/10,total-3600):pos>0||stream==null||stream.downloaded);
+  if(pausedByUser)return false;
+  if(total>0&&pos>0)return pos>=Math.max(total*8/10,total-3600);
+  return stream==null||stream.downloaded;
  }
  boolean remote(){return !destination.isEmpty();}
  void closeStream(){
@@ -104,17 +106,18 @@ public class PlaybackService extends Service {
    network.execute(()->{
     try{
      org.json.JSONObject j=new org.json.JSONObject(MainActivity.http(a,scheme,"getPlayerStatus"));
-     String state=j.optString("status");
+     String state=j.optString("status").toLowerCase(Locale.ROOT);
      long at=j.optLong("curpos",-1),duration=j.optLong("totlen",0);
      main.post(()->{
       if(token!=generation)return;
-      if(state.equals("pause")||state.equals("paused"))pausedByUser=true;
+      if(state.equals("pause")||state.equals("paused")){pausedByUser=true;stopped=0;}
       if(state.equals("play")||state.equals("playing")){
-       lastAt=Math.max(at,0);if(duration>0)lastDuration=duration;
+       if(!playing&&ready)pausedByUser=false;
+       if(at>0)lastAt=at;if(duration>0)lastDuration=duration;
        stopped=0;
       }
       if((state.equals("stop")||state.equals("stopped"))&&started){
-       if(++stopped<2){watchTrack(token,a,scheme,0,true);return;}
+       if(++stopped<2&&(lastAt<=0||lastDuration<=0||!completed(at,duration))){watchTrack(token,a,scheme,0,true);return;}
        boolean ended=completed(at,duration);
        long timer=getSharedPreferences("audio_settings",0).getLong("sleep:"+a,0);
        boolean expired=timer>0&&Math.abs(System.currentTimeMillis()-timer)<12000;
@@ -214,7 +217,7 @@ public class PlaybackService extends Service {
   if(index<0&&!fallback){openRadio(u);return;}fallback=false;
   MediaPlayer p=new MediaPlayer();player=p;p.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());p.setDataSource(this,u);p.setVolume(1f,1f);
   p.setOnPreparedListener(m->{if(player==m){ready=true;setupEq();m.start();playing=true;status=tr("Afspiller","Playing","Wiedergabe");publish();}});
-  p.setOnCompletionListener(m->{if(player!=m||!playing)return;if(index>=0&&advance()){Uri next=queue.get(index);open(next,displayName(next));}else{status=tr("Færdig","Finished","Beendet");finish();}});
+  p.setOnCompletionListener(m->{if(player!=m||!playing)return;if(!playNext()){status=tr("Færdig","Finished","Beendet");finish();}});
   p.setOnErrorListener((m,a,b)->{if(player==m){status=tr("Afspilningsfejl","Playback error","Wiedergabefehler");finish();}return true;});
   p.prepareAsync();
  }catch(Exception e){status=tr("Afspilningsfejl","Playback error","Wiedergabefehler");finish();}}
@@ -232,6 +235,10 @@ public class PlaybackService extends Service {
   eq.setEnabled(p.getBoolean("eq_enabled",false));
  }
  void setupEq(){try{eq=new Equalizer(0,radio==null?player.getAudioSessionId():radio.getAudioSessionId());applyEq();}catch(Exception ignored){if(eq!=null){try{eq.release();}catch(Exception e){}eq=null;}}}
+ boolean playNext(){
+  if(!playing||index<0||!advance())return false;
+  Uri next=queue.get(index);open(next,displayName(next));return true;
+ }
  boolean advance(){if(queue.isEmpty())return false;if(repeatOne&&index>=0)return true;if(shuffle&&queue.size()>1){index=(index+1+random.nextInt(queue.size()-1))%queue.size();return true;}if(index+1<queue.size()){index++;return true;}if(repeat){index=0;return true;}return false;}
  void step(int n){if(index>=0&&index+n>=0&&index+n<queue.size()){index+=n;if(remote()){playOn(destination,protocol,queue,index,repeat,shuffle);return;}Uri u=queue.get(index);open(u,displayName(u));}}
  void resumePlayback(){if(radio!=null){if(audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED)radio.play();return;}if(remote()){pausedByUser=false;command("setPlayerCmd:resume");return;}if(player!=null&&ready)try{if(audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED){player.start();playing=true;status=tr("Afspiller","Playing","Wiedergabe");publish();}}catch(Exception ignored){}}

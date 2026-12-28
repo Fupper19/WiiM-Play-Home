@@ -116,7 +116,7 @@ final class Dlna {
    String body="<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:Browse xmlns:u=\""+s.service+"\"><ObjectID>"+android.text.TextUtils.htmlEncode(folder.id)+"</ObjectID><BrowseFlag>BrowseDirectChildren</BrowseFlag><Filter>*</Filter><StartingIndex>"+start+"</StartingIndex><RequestedCount>100</RequestedCount><SortCriteria/></u:Browse></s:Body></s:Envelope>";
    Element response=request(s.url,s.service,body);
    int n=Integer.parseInt(val(response,"NumberReturned"));if(n<=0)break;
-   String result=val(response,"Result");if(!seen.add(result.substring(0,Math.min(result.length(),1024))))break;
+   String result=val(response,"Result");if(!seen.add(UUID.nameUUIDFromBytes(result.getBytes("UTF-8")).toString()))break;
    list.addAll(parse(s.url,result));start+=n;
    String count=val(response,"TotalMatches");
    if(!count.isEmpty()&&Integer.parseInt(count)>0&&start>=Integer.parseInt(count))break;

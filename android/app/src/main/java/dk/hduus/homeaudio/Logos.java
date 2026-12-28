@@ -53,7 +53,7 @@ final class Logos {
   if(b!=null){v.setImageBitmap(b);return;}
   if(!search||n.startsWith("DR ")||!a.prefs.getBoolean("logos",true)||!pending.add(n))return;
   for(String[] st:a.stations)if(n.equals(st[0])){
-   String country=a.directory.custom(n)?a.directory.region(n):"";
+   String country=st.length>2?st[2]:"";
    String[] codes={"DK","SE","NO","DE","GB","FR","NL","CH","US"};
    String[] examples={"Radio Als","SR P1","NRK P1","WDR 2","Radio Caroline","FIP","NPO 1","Radio Swiss Jazz","SomaFM Lush"};
    if(country.isEmpty())for(int i=0;i<codes.length;i++)if(a.stationCountry(n).equals(a.stationCountry(examples[i])))country=codes[i];

@@ -33,6 +33,21 @@ public class MusicTest {
   s.repeat=true;assertTrue(s.advance());assertEquals(0,s.index);
   s.repeatOne=true;assertTrue(s.advance());assertEquals(0,s.index);
   s.lastDuration=120000;s.lastAt=5000;assertFalse(s.completed(0,0));s.lastAt=119000;assertTrue(s.completed(0,0));
-  s.pausedByUser=true;assertFalse(s.completed(0,0));
+  s.lastAt=0;assertTrue(s.completed(0,0));s.pausedByUser=true;assertFalse(s.completed(0,0));
+ }
+ @Test public void controlsAndAutomaticAdvance(){
+  class Fake extends PlaybackService {
+   int opens;
+   @Override void open(Uri u,String name){source=u;opens++;}
+  }
+  Fake f=new Fake();
+  Uri first=Uri.parse("http://192.168.1.3/a"),second=Uri.parse("http://192.168.1.3/b");
+  for(Uri uri:new Uri[]{first,second}){
+   Dlna.Entry entry=new Dlna.Entry();entry.uri=uri;entry.title=uri.getLastPathSegment();
+   f.tracks.put(uri,entry);f.queue.add(uri);
+  }
+  f.index=0;f.step(1);assertEquals(second,f.source);f.step(-1);assertEquals(first,f.source);
+  f.playing=false;assertFalse(f.playNext());assertEquals(2,f.opens);
+  f.playing=true;assertTrue(f.playNext());assertEquals(second,f.source);assertFalse(f.playNext());assertEquals(3,f.opens);
  }
 }

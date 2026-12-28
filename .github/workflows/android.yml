@@ -48,11 +48,11 @@ jobs:
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify android/app/build/outputs/apk/debug/app-debug.apk
       - name: Name APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk Home-Audio-Player-Android-1.4.1-beta1.apk
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk Home-Audio-Player-Android-1.4.1-beta2.apk
       - uses: actions/upload-artifact@v4
         with:
           name: Home-Audio-Player-Android
-          path: Home-Audio-Player-Android-1.4.1-beta1.apk
+          path: Home-Audio-Player-Android-1.4.1-beta2.apk
           if-no-files-found: error
   publish:
     needs: build
@@ -72,4 +72,4 @@ jobs:
         run: |
           for f in *.apk; do "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$f"; done
           sha256sum *.apk > SHA256SUMS
-          gh release create android-1.4.1-beta1 --target "$GITHUB_SHA" --prerelease --title "Home Audio Player · Android 1.4.1 Beta 1" --notes "Send music artwork and track information to compatible network players. Separate debug-signed APK." *.apk SHA256SUMS
+          gh release create android-1.4.1-beta2 --target "$GITHUB_SHA" --prerelease --title "Home Audio Player · Android 1.4.1 Beta 2" --notes "Send music artwork and track information to compatible network players. Separate debug-signed APK." *.apk SHA256SUMS

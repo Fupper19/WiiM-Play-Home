@@ -58,20 +58,21 @@ final class TrackServer implements Closeable {
   }
   String[] lines=header.toString().split("\r\n");
   String[] req=lines[0].split(" ");
-  if(req.length!=3||!req[1].equals(path)||!(req[0].equals("HEAD")||req[0].equals("GET"))){
+  if(req.length!=3||!req[1].equals(path)){
    reply(out,"404 Not Found");return;
   }
-  if("image/jpeg".equals(mime)){
+  if(req[0].equals("OPTIONS")){
+   reply(out,"204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, HEAD, OPTIONS\r\nAccess-Control-Allow-Headers: Range, Content-Type");return;
+  }
+  if(!req[0].equals("HEAD")&&!req[0].equals("GET")){reply(out,"405 Method Not Allowed");return;}
+  boolean jpeg="image/jpeg".equals(mime);
+  long size=this.size;
+  if(jpeg){
+   // The JPEG source is a cached byte array, including for HEAD and range requests.
    try(InputStream image=source.open()){
-    if(image==null){reply(out,"404 Not Found");return;}
-    // JPEG sources are in-memory byte streams.
-    reply(out,"200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: "+image.available()+"\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: private, max-age=300");
-    if(req[0].equals("GET")){
-     byte[] buffer=new byte[16384];int n;
-     while((n=image.read(buffer))!=-1)out.write(buffer,0,n);
-    }
+    if(image==null){reply(out,"503 Service Unavailable\r\nRetry-After: 6\r\nCache-Control: no-store");return;}
+    size=image.available();
    }
-   return;
   }
   long start=0,end=size-1;
   boolean partial=false;
@@ -90,7 +91,9 @@ final class TrackServer implements Closeable {
    }catch(NumberFormatException e){reply(out,"416 Range Not Satisfiable\r\nContent-Range: bytes */"+size);return;}
   }
   long left=size<0?Long.MAX_VALUE:end-start+1;
-  String response=(partial?"206 Partial Content":"200 OK")+"\r\nContent-Type: "+mime+"\r\nAccess-Control-Allow-Origin: *\r\ntransferMode.dlna.org: Streaming\r\ncontentFeatures.dlna.org: DLNA.ORG_OP=01;DLNA.ORG_CI=0";
+  String response=(partial?"206 Partial Content":"200 OK")+"\r\nContent-Type: "+mime+"\r\nAccess-Control-Allow-Origin: *";
+  if(jpeg)response+="\r\nCache-Control: private, max-age=300\r\ntransferMode.dlna.org: Interactive\r\nAccess-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges";
+  else response+="\r\ntransferMode.dlna.org: Streaming\r\ncontentFeatures.dlna.org: DLNA.ORG_OP=01;DLNA.ORG_CI=0";
   if(size>=0)response+="\r\nAccept-Ranges: bytes\r\nContent-Length: "+left;
   if(partial)response+="\r\nContent-Range: bytes "+start+"-"+end+"/"+size;
   if(req[0].equals("HEAD")){reply(out,response);return;}

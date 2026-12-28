@@ -157,7 +157,7 @@ public class MusicTest {
   String link="http://192.168.1.3/a.flac?x=3&y=4";
   Dlna.Entry entry=new Dlna.Entry();entry.title="Sø & strand";entry.artist="A < B";entry.album="Sommer";
   entry.art="http://192.168.1.3/image.jpg?size=500&track=1";entry.uri=Uri.parse(link);
-  TrackInfo info=TrackInfo.create(org.robolectric.RuntimeEnvironment.getApplication(),"192.168.1.8",entry.uri,entry,entry.label());
+  TrackInfo info=new TrackInfo(Artwork.readTrack(org.robolectric.RuntimeEnvironment.getApplication(),entry.uri,entry,entry.label(),false));
   org.w3c.dom.Element d=Dlna.xml(Renderer.didl(link,info)).getDocumentElement();
   assertEquals(entry.title,Dlna.val(d,"title"));assertEquals(entry.album,Dlna.val(d,"album"));
   assertEquals(entry.artist,Dlna.val(d,"artist"));assertEquals(entry.art,Dlna.val(d,"albumArtURI"));
@@ -172,5 +172,32 @@ public class MusicTest {
   Renderer.known.put("dlna:test",r);
   try{assertSame(r,Renderer.receiver(r.host));assertSame(r,Renderer.receiver("dlna:test"));}
   finally{Renderer.known.remove("dlna:test");}
+ }
+ @Test public void metadataRetryKeepsArt()throws Exception{
+  java.util.List<String> attempts=new java.util.ArrayList<>();
+  Renderer device=new Renderer(){
+   @Override org.w3c.dom.Element call(String cmd,String args)throws Exception{
+    if(cmd.equals("SetAVTransportURI")){
+     attempts.add(args);
+     if(attempts.size()==1)throw new java.io.IOException("busy");
+    }
+    return null;
+   }
+  };
+  Artwork.Track track=new Artwork.Track("Song");
+  track.art="http://192.168.1.3:1234/cover.jpg";
+  device.command("setPlayerCmd:play:http://192.168.1.3/a.flac",new TrackInfo(track));
+  assertEquals(2,attempts.size());assertEquals(attempts.get(0),attempts.get(1));
+  assertTrue(attempts.get(1).contains(track.art));
+ }
+ @Test public void cacheSurvivesQuickSkip(){
+  android.content.Context context=org.robolectric.RuntimeEnvironment.getApplication();
+  Dlna.Entry a=new Dlna.Entry();a.title="A - B.flac";a.uri=Uri.parse("http://192.168.1.4/1");
+  Dlna.Entry b=new Dlna.Entry();b.title="C";b.uri=Uri.parse("http://192.168.1.4/2");
+  Artwork.Track first=Artwork.readTrack(context,a.uri,a,a.title,false);
+  assertEquals("A",first.artist);assertEquals("B",first.title);
+  assertNotSame(first,Artwork.readTrack(context,b.uri,b,b.title,false));
+  assertSame(first,Artwork.readTrack(context,a.uri,a,a.title,false));
+  a.art="http://192.168.1.4/replacement.jpg";assertNotSame(first,Artwork.readTrack(context,a.uri,a,a.title,false));
  }
 }

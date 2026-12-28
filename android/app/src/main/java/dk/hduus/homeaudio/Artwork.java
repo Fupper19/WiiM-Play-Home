@@ -166,26 +166,35 @@ final class Artwork {
  // The screen and the receiver use one lookup for the same recording.
  static final class Track {
   String title,artist="",album="",song="",art="";
-  Bitmap picture;
-  boolean searched;
+  volatile Bitmap picture;
+  private long retryAt;
   Track(String name){title=name;}
   synchronized Bitmap image(boolean enabled){
-   if(picture==null&& !searched){
-    if(!art.isEmpty())try{picture=decode(get(art));}catch(Exception ignored){}
-    if(picture==null&&enabled)picture=online(song);
-    searched=enabled||picture!=null;
+   if(picture!=null||android.os.SystemClock.elapsedRealtime()<retryAt)return picture;
+   if(!art.isEmpty()){
+    for(int attempt=0;attempt<2&&picture==null;attempt++){
+     if(attempt>0)try{Thread.sleep(220);}catch(InterruptedException e){Thread.currentThread().interrupt();return null;}
+     try{picture=decode(get(art));}catch(Exception ignored){}
+    }
    }
+   if(picture==null&&enabled)picture=online(song);
+   if(picture==null)retryAt=android.os.SystemClock.elapsedRealtime()+5000;
    return picture;
   }
  }
- private static Track cached;
- private static String cacheKey="";
+ // Keep a small number of tracks so a rapid skip/back does not lose a pending lookup.
+ private static final android.util.LruCache<String,Track> tracks=new android.util.LruCache<>(3);
  static synchronized Track readTrack(android.content.Context context,Uri uri,Dlna.Entry entry,String displayName,boolean enabled){
   String key=uri.toString()+"\n"+enabled+"\n"+(entry==null?displayName:entry.label()+"\n"+entry.album+"\n"+entry.art);
-  if(cached!=null&&key.equals(cacheKey))return cached;
+  Track cached=tracks.get(key);if(cached!=null)return cached;
   Track data=new Track(displayName);
   if(entry!=null){
    data.title=entry.title;data.artist=entry.artist;data.album=entry.album;data.song=entry.label();data.art=entry.art;
+   if(data.artist.isEmpty()){
+    String parsed=parse("",data.title.replaceFirst("(?i)[.](mp3|wav|flac|aac|ogg|m4a|opus)$",""));
+    String[] pair=parsed.split(" — ",2);
+    if(pair.length==2){data.artist=pair[0];data.title=pair[1];data.song=parsed;}
+   }
   }else{
    String album="",song="";Bitmap b=null;
    if("content".equals(uri.getScheme())||"file".equals(uri.getScheme())){
@@ -215,7 +224,7 @@ final class Artwork {
    if(fields.length==2){data.artist=fields[0];data.title=fields[1];}
    else if(!song.isEmpty())data.title=song;
   }
-  cached=data;cacheKey=key;return data;
+  tracks.put(key,data);return data;
  }
  void file(Uri uri){
   if(uri==null||uri.equals(a.artworkUri))return;
@@ -226,8 +235,19 @@ final class Artwork {
   a.background.execute(()->{
    Track track=readTrack(a,uri,t,displayName,enabled());
    a.ui(()->{if(token==a.artToken)localTitle=track.song;});
-   Bitmap image=track.image(enabled());
-   if(image!=null)a.ui(()->{if(token==a.artToken)display(image);});
+   showTrack(track,token,0);
+  });
+ }
+ void showTrack(Track track,int token,int attempt){
+  Bitmap image=track.image(enabled());
+  a.ui(()->{
+   if(token!=a.artToken)return;
+   if(image!=null)display(image);
+   else if(attempt<2&&(!track.art.isEmpty()||enabled()&&!track.artist.isEmpty())){
+    a.handler.postDelayed(()->{
+     if(!a.disposed&&token==a.artToken)a.background.execute(()->showTrack(track,token,attempt+1));
+    },attempt==0?5500:18000);
+   }
   });
  }
 }

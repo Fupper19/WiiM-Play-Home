@@ -141,7 +141,14 @@ class Renderer {
    String link=action.substring(5);
    String uri=tag("CurrentURI",link);
    try{call("SetAVTransportURI",uri+tag("CurrentURIMetaData",didl(link,info)));}
-   catch(IOException e){call("SetAVTransportURI",uri+"<CurrentURIMetaData/>");}
+   catch(IOException e){
+    // A busy renderer may reject metadata during a track change.
+    if(info!=null&&!info.cover.isEmpty()){
+     Thread.sleep(250);
+     try{call("SetAVTransportURI",uri+tag("CurrentURIMetaData",didl(link,info)));}
+     catch(IOException rejected){call("SetAVTransportURI",uri+"<CurrentURIMetaData/>");}
+    }else call("SetAVTransportURI",uri+"<CurrentURIMetaData/>");
+   }
    call("Play","<Speed>1</Speed>");
   }else if(action.startsWith("seek:")){
    String target=tag("Target",time(Integer.parseInt(action.substring(5))));

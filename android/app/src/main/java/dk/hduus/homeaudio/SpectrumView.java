@@ -53,14 +53,22 @@ final class SpectrumView extends View {
   long now=SystemClock.uptimeMillis();
   boolean live=last!=0&&now-last<650;
   float step=getWidth()/(float)bars.length;
-  paint.setColor(a.mint);
+  int style=a.prefs.getInt("visual",0);float prev=getHeight()/2f;paint.setColor(a.mint);
   for(int i=0;i<bars.length;i++){
    double t=now/430.0;
    float target=live?data[i]:(float)((.45+.22*Math.sin(i*.61+t*2)+.18*Math.cos(t*3-i*.29)+.12*Math.sin(i*1.1+t))*(.36+.64*Math.sin((i+1)*Math.PI/45)));
    bars[i]=a.playing?bars[i]+(target-bars[i])*(target>bars[i]?.7f:.19f):0;
    float h=Math.max(a.dp(3),getHeight()*.93f*bars[i]);
    paint.setAlpha(110+(int)(145*bars[i]));
-   c.drawRoundRect((i+.18f)*step,(getHeight()-h)/2,(i+.82f)*step,(getHeight()+h)/2,step/2,step/2,paint);
+   float x=(i+.5f)*step,mid=getHeight()/2f;
+   if(style==0)c.drawRoundRect((i+.15f)*step,getHeight()-h,(i+.85f)*step,getHeight(),step/3,step/3,paint);
+   else if(style==2){
+    float y=mid+(float)Math.sin(i*.33-now*.006)*h*.48f;
+    paint.setStrokeWidth(a.dp(3));paint.setStrokeCap(Paint.Cap.ROUND);
+    c.drawLine(i==0?0:x-step,prev,x,y,paint);prev=y;
+   }else if(style==3){
+    for(float y=getHeight()-step/2;y>=getHeight()-h-step/2&&y>0;y-=Math.max(1,step))c.drawCircle(x,y,step*.32f,paint);
+   }else c.drawRoundRect((i+.18f)*step,(getHeight()-h)/2,(i+.82f)*step,(getHeight()+h)/2,step/2,step/2,paint);
   }
   if(a.playing)postInvalidateDelayed(36);
  }

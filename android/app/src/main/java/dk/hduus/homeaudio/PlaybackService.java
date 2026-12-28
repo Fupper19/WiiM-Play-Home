@@ -31,6 +31,16 @@ public class PlaybackService extends Service {
  volatile int generation;
  String destination="", protocol="";
  TrackServer stream;
+ final Map<Uri,Dlna.Entry> tracks=new HashMap<>();
+ boolean repeatOne,pausedByUser;
+ long lastAt,lastDuration;
+ int stopped;
+ boolean networkTrack(Uri u){return "http".equals(u.getScheme())||"https".equals(u.getScheme());}
+ boolean completed(long at,long duration){
+  long total=duration>0?duration:lastDuration;
+  long pos=Math.max(at,lastAt);
+  return !pausedByUser&&(total>0?pos>=Math.max(total*8/10,total-3600):pos>0||stream==null||stream.downloaded);
+ }
  boolean remote(){return !destination.isEmpty();}
  void closeStream(){
   generation++;
@@ -44,7 +54,7 @@ public class PlaybackService extends Service {
  void playOn(String a,String scheme,ArrayList<Uri> list,int pos,boolean r,boolean s){
   closeStream();releasePlayer();
   queue=new ArrayList<>(list);index=pos;repeat=r;shuffle=s;
-  destination=a;protocol=scheme;source=queue.get(pos);
+  lastAt=lastDuration=stopped=0;pausedByUser=false;destination=a;protocol=scheme;source=queue.get(pos);
   Uri track=source;
   name=displayName(track);String label=name;
   playing=false;status=tr("Forbinder til WiiM","Connecting to WiiM","Verbinde mit WiiM");publish();
@@ -53,6 +63,11 @@ public class PlaybackService extends Service {
    TrackServer server=null;
    try{
     if(token!=generation)return;
+    if(networkTrack(track)){
+     if(!Room.privateIp(track.getHost())||!MainActivity.accepted(MainActivity.http(a,scheme,"setPlayerCmd:play:"+track)))throw new java.io.IOException();
+     main.post(()->{if(token==generation)watchTrack(token,a,scheme,0,false);});
+     return;
+    }
     java.net.InetAddress peer=java.net.InetAddress.getByName(a),local;
     try(java.net.DatagramSocket route=new java.net.DatagramSocket()){
      route.connect(peer,80);local=route.getLocalAddress();
@@ -93,8 +108,14 @@ public class PlaybackService extends Service {
      long at=j.optLong("curpos",-1),duration=j.optLong("totlen",0);
      main.post(()->{
       if(token!=generation)return;
-      if(state.equals("stop")&&started){
-       boolean ended=stream.downloaded&&(duration<=0||at<=0||at+2500>=duration);
+      if(state.equals("pause")||state.equals("paused"))pausedByUser=true;
+      if(state.equals("play")||state.equals("playing")){
+       lastAt=Math.max(at,0);if(duration>0)lastDuration=duration;
+       stopped=0;
+      }
+      if((state.equals("stop")||state.equals("stopped"))&&started){
+       if(++stopped<2){watchTrack(token,a,scheme,0,true);return;}
+       boolean ended=completed(at,duration);
        long timer=getSharedPreferences("audio_settings",0).getLong("sleep:"+a,0);
        boolean expired=timer>0&&Math.abs(System.currentTimeMillis()-timer)<12000;
        if(ended&&!expired&&advance())playOn(a,scheme,queue,index,repeat,shuffle);
@@ -116,7 +137,7 @@ public class PlaybackService extends Service {
   },1500);
  }
  void begin(Uri u,String title,ArrayList<Uri> list,int pos,boolean r,boolean s){queue=new ArrayList<>(list);index=pos;repeat=r;shuffle=s;open(u,title);}
- String displayName(Uri u){try(android.database.Cursor c=getContentResolver().query(u,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())return c.getString(0);}catch(Exception ignored){}return String.valueOf(u.getLastPathSegment());}
+ String displayName(Uri u){if(tracks.containsKey(u))return tracks.get(u).label();try(android.database.Cursor c=getContentResolver().query(u,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())return c.getString(0);}catch(Exception ignored){}return String.valueOf(u.getLastPathSegment());}
  androidx.media3.exoplayer.ExoPlayer radio;
  String song="";
  boolean hasLocal(){return player!=null||radio!=null;}
@@ -193,7 +214,7 @@ public class PlaybackService extends Service {
   if(index<0&&!fallback){openRadio(u);return;}fallback=false;
   MediaPlayer p=new MediaPlayer();player=p;p.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());p.setDataSource(this,u);p.setVolume(1f,1f);
   p.setOnPreparedListener(m->{if(player==m){ready=true;setupEq();m.start();playing=true;status=tr("Afspiller","Playing","Wiedergabe");publish();}});
-  p.setOnCompletionListener(m->{if(player!=m)return;if(index>=0&&advance()){Uri next=queue.get(index);open(next,displayName(next));}else{status=tr("Færdig","Finished","Beendet");finish();}});
+  p.setOnCompletionListener(m->{if(player!=m||!playing)return;if(index>=0&&advance()){Uri next=queue.get(index);open(next,displayName(next));}else{status=tr("Færdig","Finished","Beendet");finish();}});
   p.setOnErrorListener((m,a,b)->{if(player==m){status=tr("Afspilningsfejl","Playback error","Wiedergabefehler");finish();}return true;});
   p.prepareAsync();
  }catch(Exception e){status=tr("Afspilningsfejl","Playback error","Wiedergabefehler");finish();}}
@@ -211,13 +232,13 @@ public class PlaybackService extends Service {
   eq.setEnabled(p.getBoolean("eq_enabled",false));
  }
  void setupEq(){try{eq=new Equalizer(0,radio==null?player.getAudioSessionId():radio.getAudioSessionId());applyEq();}catch(Exception ignored){if(eq!=null){try{eq.release();}catch(Exception e){}eq=null;}}}
- boolean advance(){if(queue.isEmpty())return false;if(shuffle&&queue.size()>1){index=(index+1+random.nextInt(queue.size()-1))%queue.size();return true;}if(index+1<queue.size()){index++;return true;}if(repeat){index=0;return true;}return false;}
+ boolean advance(){if(queue.isEmpty())return false;if(repeatOne&&index>=0)return true;if(shuffle&&queue.size()>1){index=(index+1+random.nextInt(queue.size()-1))%queue.size();return true;}if(index+1<queue.size()){index++;return true;}if(repeat){index=0;return true;}return false;}
  void step(int n){if(index>=0&&index+n>=0&&index+n<queue.size()){index+=n;if(remote()){playOn(destination,protocol,queue,index,repeat,shuffle);return;}Uri u=queue.get(index);open(u,displayName(u));}}
- void resumePlayback(){if(radio!=null){if(audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED)radio.play();return;}if(remote()){command("setPlayerCmd:resume");return;}if(player!=null&&ready)try{if(audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED){player.start();playing=true;status=tr("Afspiller","Playing","Wiedergabe");publish();}}catch(Exception ignored){}}
- void pause(){if(radio!=null){radio.pause();return;}if(remote()){command("setPlayerCmd:pause");return;}if(player!=null&&ready)try{if(player.isPlaying())player.pause();playing=false;status="Pause";publish();}catch(Exception ignored){}}
+ void resumePlayback(){if(radio!=null){if(audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED)radio.play();return;}if(remote()){pausedByUser=false;command("setPlayerCmd:resume");return;}if(player!=null&&ready)try{if(audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED){player.start();playing=true;status=tr("Afspiller","Playing","Wiedergabe");publish();}}catch(Exception ignored){}}
+ void pause(){if(radio!=null){radio.pause();return;}if(remote()){pausedByUser=true;command("setPlayerCmd:pause");return;}if(player!=null&&ready)try{if(player.isPlaying())player.pause();playing=false;status="Pause";publish();}catch(Exception ignored){}}
  void toggle(){if(playing)pause();else resumePlayback();}
  void stopPlayback(){if(remote())command("setPlayerCmd:stop");status=tr("Stoppet","Stopped","Gestoppt");finish();}
- void finish(){sleep(0);closeStream();releasePlayer();playing=false;audio.abandonAudioFocusRequest(focus);publishState();stopForeground(true);foreground=false;stopSelf();if(listener!=null)listener.run();}
+ void finish(){boolean wasRemote=remote();sleep(0);closeStream();releasePlayer();playing=false;audio.abandonAudioFocusRequest(focus);publishState();stopForeground(true);foreground=false;stopSelf();if(wasRemote)index=-1;if(listener!=null)listener.run();}
  void releasePlayer(){song="";if(radio!=null){androidx.media3.exoplayer.ExoPlayer old=radio;radio=null;old.release();}ready=false;if(eq!=null){try{eq.release();}catch(Exception ignored){}eq=null;}if(player!=null){player.release();player=null;}}
  PendingIntent action(String a,int id){return PendingIntent.getService(this,id,new Intent(this,PlaybackService.class).setAction(a),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);}
  void publishState(){session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,song.isEmpty()?name:song).putString(MediaMetadata.METADATA_KEY_ARTIST,song.isEmpty()?"Home Audio Player":name).build());session.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_PLAY_PAUSE|PlaybackState.ACTION_STOP|PlaybackState.ACTION_SKIP_TO_NEXT|PlaybackState.ACTION_SKIP_TO_PREVIOUS).setState(playing?PlaybackState.STATE_PLAYING:ready?PlaybackState.STATE_PAUSED:player!=null?PlaybackState.STATE_BUFFERING:PlaybackState.STATE_STOPPED,PlaybackState.PLAYBACK_POSITION_UNKNOWN,playing?1:0).build());}

@@ -1,0 +1,52 @@
+name: Publish Google TV 1.0
+on:
+  push:
+    branches: [publish-google-tv-1.0]
+    paths: ['.github/workflows/publish-google-tv-1.0.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'Fupper19/WiiM-Play-Home'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      GH_REPO: Fupper19/WiiM-Play-Home
+      GH_TOKEN: ${{ github.token }}
+      APK: Home-Audio-Player-Google-TV-1.0.apk
+      HASH: af1e0306222e34c4d74ed577ffcc7967bd9976253415ff491b0d55f7cff2c584
+    steps:
+      - name: Verify tested TV build
+        run: |
+          gh run download 52399253440 -n Home-Audio-Player-Google-TV
+          mv Home-Audio-Player-Google-TV-1.0-beta1.apk "$APK"
+          echo "$HASH  $APK" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > badging.txt
+          grep -F 'leanback-launchable-activity' badging.txt
+      - name: Publish Google TV 1.0
+        run: |
+          cat > notes.md <<'END'
+          Home Audio Player 1.0 for Google TV and Android TV
+
+          - Landscape layout, TV launcher banner, remote navigation and media keys.
+          - Radio, album art, fullscreen visuals, local music and DLNA libraries.
+          - Play through the TV or compatible network players.
+
+          Download the TV APK and open it on your TV to install. This is the tested 1.0 Beta 1 build with its original version label and debug signature. No reinstall is needed if you already use it.
+
+          Dansk · Hent APK-filen, overfør den til dit TV og åbn den dér. Brug piletasterne og OK til at vælge radio, musik og lydudgang. Har du allerede TV 1.0 Beta 1, behøver du ikke installere igen.
+          END
+          if ! gh release view google-tv-1.0 >/dev/null 2>&1; then
+            gh release create google-tv-1.0 --target f3d26d39ccd39afbf044fcb459f877b5cadf204d --latest=false --title "Home Audio Player 1.0 for Google TV" --notes-file notes.md "$APK" SHA256SUMS
+          fi
+      - name: Verify public APK download without login
+        run: |
+          gh release view google-tv-1.0 --json isDraft,isPrerelease,url
+          for i in 1 2 3 4 5; do
+            if curl -fsSL "https://github.com/$GH_REPO/releases/download/google-tv-1.0/$APK" -o public.apk && echo "$HASH  public.apk" | sha256sum -c -; then exit 0; fi
+            sleep 5
+          done
+          exit 1

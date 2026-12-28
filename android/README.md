@@ -1,8 +1,8 @@
-# Home Audio Player for Android 1.4
+# Home Audio Player for Android 1.4.1
 
 [All platforms](../README.md) · [Linux Mint edition](../linux/README.md)
 
-**[Download the Android APK](https://github.com/Fupper19/WiiM-Play-Home/releases/download/android-1.4/Home-Audio-Player-Android-1.4.apk)** · [Release notes and SHA-256](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/android-1.4)
+**[Download the Android APK](https://github.com/Fupper19/WiiM-Play-Home/releases/download/android-1.4.1/Home-Audio-Player-Android-1.4.1.apk)** · [Release notes and SHA-256](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/android-1.4.1)
 
 Play radio, local tracks and DLNA libraries on your phone, tablet, WiiM or compatible DLNA and Google Cast receivers. Connect to the same Wi-Fi and select **Output → Find devices**. You can also enter a WiiM's local IPv4 address.
 
@@ -12,7 +12,11 @@ Play radio, local tracks and DLNA libraries on your phone, tablet, WiiM or compa
 - WiiM Mini discovery, WiiM multiroom, equalizer and sleep timer
 - Danish, English and German interfaces with light, dark and automatic themes
 
-Requires Android 8.0 or later. This release uses the tested 1.4 Beta 4 APK with its original app label, package ID and debug signature. If you already use 1.4 Beta 4, no reinstall is needed.
+Requires Android 8.0 or later. This release uses the tested 1.4.1 Beta 2 APK with its original app label, package ID and debug signature. If you already use 1.4.1 Beta 2, no reinstall is needed.
+
+## New in 1.4.1
+
+When you play local or DLNA music, compatible receivers can display the cover, title, artist and album. The app prepares a smaller JPEG and retries failed requests. Keep the phone on the same Wi-Fi so the receiver can fetch the image. WiiM cover display requires a compatible UPnP transport.
 
 ## Installation
 

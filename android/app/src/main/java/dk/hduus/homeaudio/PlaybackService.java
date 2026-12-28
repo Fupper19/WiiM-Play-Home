@@ -149,8 +149,8 @@ public class PlaybackService extends Service {
     boolean active=false;
     for(int i=0;i<24&&id==transferId;i++){
      Thread.sleep(250);
-     org.json.JSONObject info=new org.json.JSONObject(endpoint(host,scheme,"getPlayerStatus"));
-     String state=info.optString("status");
+     org.json.JSONObject playerStatus=new org.json.JSONObject(endpoint(host,scheme,"getPlayerStatus"));
+     String state=playerStatus.optString("status");
      if("play".equalsIgnoreCase(state)||"playing".equalsIgnoreCase(state)){active=true;break;}
     }
     if(!active||id!=transferId)throw new java.io.IOException();

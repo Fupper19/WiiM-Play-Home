@@ -25,7 +25,7 @@ public class PlaybackService extends Service {
    public void onPlay(){resumePlayback();}public void onPause(){pause();}public void onStop(){stopPlayback();}public void onSkipToNext(){step(1);}public void onSkipToPrevious(){step(-1);}
   });session.setActive(true);focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()).setOnAudioFocusChangeListener(v->{if(v==AudioManager.AUDIOFOCUS_LOSS||v==AudioManager.AUDIOFOCUS_LOSS_TRANSIENT||v==AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)pause();}).build();
  }
- @Override public int onStartCommand(Intent i,int flags,int id){String a=i==null?null:i.getAction();if("toggle".equals(a))toggle();else if("stop".equals(a))stopPlayback();else if("next".equals(a))step(1);else if("prev".equals(a))step(-1);return START_NOT_STICKY;}
+ @Override public int onStartCommand(Intent i,int flags,int id){String a=i==null?null:i.getAction();if(EXIT.equals(a))exitPlayer();else if("toggle".equals(a))toggle();else if("stop".equals(a))stopPlayback();else if("next".equals(a))step(1);else if("prev".equals(a))step(-1);return START_NOT_STICKY;}
  final java.util.concurrent.ExecutorService network=java.util.concurrent.Executors.newSingleThreadExecutor();
  final Handler main=new Handler(Looper.getMainLooper());
  volatile int generation;
@@ -135,7 +135,9 @@ public class PlaybackService extends Service {
     TrackServer opened=server;
     main.post(()->{
      if(id!=transferId){
-      network.execute(()->discard(host,scheme,opened,true));return;
+      Runnable cleanup=()->discard(host,scheme,opened,true);
+      if(network.isShutdown())new Thread(cleanup,"Stop pending output").start();else network.execute(cleanup);
+      return;
      }
      transferring=false;releasePlayer();audio.abandonAudioFocusRequest(focus);
      if(!old.isEmpty()){
@@ -217,6 +219,7 @@ public class PlaybackService extends Service {
   playRemote(a,scheme,list,pos,r,s,list.get(pos),displayName(list.get(pos)));
  }
  void playRemote(String a,String scheme,ArrayList<Uri> list,int pos,boolean r,boolean s,Uri item,String title){
+  exiting=false;
   closeStream();releasePlayer();
   queue=new ArrayList<>(list);index=pos;repeat=r;shuffle=s;
   lastAt=lastDuration=stopped=0;pausedByUser=false;destination=a;protocol=scheme;source=item;
@@ -295,7 +298,7 @@ public class PlaybackService extends Service {
    });
   },1500);
  }
- void begin(Uri u,String title,ArrayList<Uri> list,int pos,boolean r,boolean s){queue=new ArrayList<>(list);index=pos;repeat=r;shuffle=s;open(u,title);}
+ void begin(Uri u,String title,ArrayList<Uri> list,int pos,boolean r,boolean s){exiting=false;generation++;queue=new ArrayList<>(list);index=pos;repeat=r;shuffle=s;open(u,title);}
  String displayName(Uri u){if(tracks.containsKey(u))return tracks.get(u).label();try(android.database.Cursor c=getContentResolver().query(u,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())return c.getString(0);}catch(Exception ignored){}return String.valueOf(u.getLastPathSegment());}
  androidx.media3.exoplayer.ExoPlayer radio;
  String song="";
@@ -405,8 +408,46 @@ public class PlaybackService extends Service {
  void resumePlayback(){if(transferring)return;if(radio!=null){if(audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED)radio.play();return;}if(remote()){pausedByUser=false;command("setPlayerCmd:resume");return;}if(player!=null&&ready)try{if(audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED){player.start();playing=true;status=tr("Afspiller","Playing","Wiedergabe");publish();}}catch(Exception ignored){}}
  void pause(){if(transferring){boolean restore=returning;cancelTransfer();if(restore)watchTrack(generation,destination,protocol,0,true);}if(radio!=null){radio.pause();return;}if(remote()){pausedByUser=true;command("setPlayerCmd:pause");return;}if(player!=null&&ready)try{if(player.isPlaying())player.pause();playing=false;status="Pause";publish();}catch(Exception ignored){}}
  void toggle(){if(playing)pause();else resumePlayback();}
- void stopPlayback(){if(remote())command("setPlayerCmd:stop");status=tr("Stoppet","Stopped","Gestoppt");finish();}
- void finish(){boolean wasRemote=remote();sleep(0);closeStream();releasePlayer();playing=false;audio.abandonAudioFocusRequest(focus);publishState();stopForeground(true);foreground=false;stopSelf();if(wasRemote)index=-1;if(listener!=null)listener.run();}
+ static final String EXIT="dk.hduus.homeaudio.EXIT";
+ boolean exiting;
+ @Override public void onTaskRemoved(Intent rootIntent){
+  exitPlayer();
+  super.onTaskRemoved(rootIntent);
+ }
+ void exitPlayer(){
+  if(exiting)return;
+  exiting=true;
+  // Do not stop a device merely selected for browsing.
+  index=-1;queue.clear();tracks.clear();
+  stopPlayback();
+  source=null;
+ }
+ void stopPlayback(){
+  if(remote()){
+   String target=destination,scheme=protocol;
+   network.execute(()->{
+    for(int attempt=0;attempt<2;attempt++){
+     try{requireOK(target,scheme,"setPlayerCmd:stop");return;}catch(Exception ignored){}
+    }
+    main.post(()->android.widget.Toast.makeText(this,tr("Kontrollér om musikken er stoppet på enheden","Check whether the device stopped","Wiedergabe am Gerät prüfen"),android.widget.Toast.LENGTH_LONG).show());
+   });
+  }
+  status=tr("Stoppet","Stopped","Gestoppt");finish();
+ }
+ void finish(){
+  boolean wasRemote=remote(),pending=wasRemote||transferring||exiting;
+  sleep(0);closeStream();releasePlayer();playing=false;
+  audio.abandonAudioFocusRequest(focus);publishState();
+  if(wasRemote)index=-1;
+  if(listener!=null)listener.run();
+  // Let queued speaker commands complete before releasing the foreground service.
+  int token=generation;
+  Runnable end=()->{
+   if(token!=generation||hasLocal()||remote())return;
+   stopForeground(true);foreground=false;stopSelf();
+  };
+  if(pending)network.execute(()->main.post(end));else end.run();
+ }
  void releasePlayer(){song="";if(radio!=null){androidx.media3.exoplayer.ExoPlayer old=radio;radio=null;old.release();}ready=false;if(eq!=null){try{eq.release();}catch(Exception ignored){}eq=null;}if(player!=null){player.release();player=null;}}
  PendingIntent action(String a,int id){return PendingIntent.getService(this,id,new Intent(this,PlaybackService.class).setAction(a),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);}
  void publishState(){session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,song.isEmpty()?name:song).putString(MediaMetadata.METADATA_KEY_ARTIST,song.isEmpty()?"Home Audio Player":name).build());session.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_PLAY_PAUSE|PlaybackState.ACTION_STOP|PlaybackState.ACTION_SKIP_TO_NEXT|PlaybackState.ACTION_SKIP_TO_PREVIOUS).setState(playing?PlaybackState.STATE_PLAYING:ready?PlaybackState.STATE_PAUSED:player!=null?PlaybackState.STATE_BUFFERING:PlaybackState.STATE_STOPPED,PlaybackState.PLAYBACK_POSITION_UNKNOWN,playing?1:0).build());}
@@ -415,5 +456,5 @@ public class PlaybackService extends Service {
   if(!foreground){startForeground(101,n);foreground=true;}else getSystemService(NotificationManager.class).notify(101,n);
   if(listener!=null)listener.run();
  }
- @Override public void onDestroy(){sleep(0);closeStream();network.shutdownNow();releasePlayer();audio.abandonAudioFocusRequest(focus);session.release();super.onDestroy();}
+ @Override public void onDestroy(){sleep(0);closeStream();network.shutdown();releasePlayer();audio.abandonAudioFocusRequest(focus);session.release();super.onDestroy();}
 }

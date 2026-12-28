@@ -108,7 +108,7 @@ default:return 0;}}
  android.graphics.drawable.Drawable art=artImage.getDrawable();
  accent(art instanceof android.graphics.drawable.BitmapDrawable?((android.graphics.drawable.BitmapDrawable)art).getBitmap():null);
  }if(mini!=null)mini.setText((playing?"▶  ":"Ⅱ  ")+title.getText());}
- void about(){new AlertDialog.Builder(this).setTitle("Home Audio Player 1.4 Beta 3").setMessage("unofficial controller for wiim devices\n\n"+tr("Udviklet af HDUUS i samarbejde med ChatGPT","Developed by HDUUS with ChatGPT","Entwickelt von HDUUS mit ChatGPT")+"\nGPL v3+").setPositiveButton("OK",null).show();}
+ void about(){new AlertDialog.Builder(this).setTitle("Home Audio Player 1.4 Beta 4").setMessage("unofficial controller for wiim devices\n\n"+tr("Udviklet af HDUUS i samarbejde med ChatGPT","Developed by HDUUS with ChatGPT","Entwickelt von HDUUS mit ChatGPT")+"\nGPL v3+").setPositiveButton("OK",null).show();}
  @Override public void onCreate(Bundle b){super.onCreate(b);
   audio=(AudioManager)getSystemService(AUDIO_SERVICE);setVolumeControlStream(AudioManager.STREAM_MUSIC);
   prefs=getSharedPreferences("audio_settings",MODE_PRIVATE);appearance();country=tr("Alle lande","All countries","Alle Länder");favorites.addAll(prefs.getStringSet("favorites",Collections.emptySet()));repeat=prefs.getBoolean("repeat",false);shuffle=prefs.getBoolean("shuffle",false);recentStation=prefs.getString("recent","");
@@ -116,7 +116,11 @@ default:return 0;}}
   tablet=getResources().getConfiguration().smallestScreenWidthDp>=600&&getResources().getConfiguration().screenWidthDp>=600;
   normalFlags=getWindow().getDecorView().getSystemUiVisibility();baseAccent=mint;accent(null);
   shell=row();root=column();int edge=dp(12);root.setPadding(edge,dp(8),edge,dp(6));root.setBackgroundColor(bg);shell.addView(root,new LinearLayout.LayoutParams(0,-1,1));setContentView(shell);
-  header=row();ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.logo);header.addView(logo,new LinearLayout.LayoutParams(dp(54),dp(54)));LinearLayout brand=column();brand.addView(text("Home Audio Player",22,mint));brand.addView(text("unofficial controller for wiim devices",11,muted));header.addView(brand,new LinearLayout.LayoutParams(0,-2,1));root.addView(header);
+  header=row();ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.logo);header.addView(logo,new LinearLayout.LayoutParams(dp(54),dp(54)));LinearLayout brand=column();brand.addView(text("Home Audio Player",22,mint));brand.addView(text("unofficial controller for wiim devices",11,muted));header.addView(brand,new LinearLayout.LayoutParams(0,-2,1));exitButton=button("⏻ "+tr("Luk","Exit","Ende"),this::exitApp);
+  exitButton.setContentDescription(tr("Stop musikken og luk appen","Stop music and exit","Musik stoppen und beenden"));
+  header.addView(exitButton,new LinearLayout.LayoutParams(dp(75),dp(48)));
+  root.addView(header);
+  if(Build.VERSION.SDK_INT>=33)installBackHandler();
   output=text(tr("Lydudgang: Denne telefon","Output: This phone","Ausgabe: Dieses Telefon"),14,mint);output.setBackground(shape(panel,12));output.setOnClickListener(v->outputs());root.addView(output,new LinearLayout.LayoutParams(-1,dp(40)));
   scroll=new ScrollView(this);scroll.setFillViewport(true);body=column();scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
   title=text(tr("Vælg musik eller radio","Choose music or radio","Musik oder Radio wählen"),23,ink);title.setGravity(Gravity.CENTER);title.setTypeface(null,1);
@@ -645,7 +649,26 @@ default:return 0;}}
   getWindow().getDecorView().setSystemUiVisibility(full?normalFlags|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION:normalFlags);
  }
  void expand(){immersive(!full);home();}
- @Override public void onBackPressed(){if(full)expand();else super.onBackPressed();}
+ Button exitButton;
+ boolean exiting;
+ @android.annotation.TargetApi(33)
+ void installBackHandler(){
+  getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::onBackPressed);
+ }
+ @Override public void onBackPressed(){if(full)expand();else exitApp();}
+ void exitApp(){
+  if(exiting)return;
+  exiting=true;disposed=true;cast.attempt++;pendingAudio=null;
+  handler.removeCallbacksAndMessages(null);
+  if(playback!=null){
+   playback.listener=null;
+   playback.exitPlayer();
+  }else{
+   // A previous playback service can still be running while the UI binds.
+   startService(new Intent(this,PlaybackService.class).setAction(PlaybackService.EXIT));
+  }
+  finishAndRemoveTask();
+ }
  @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus&&full)immersive(true);}
  @Override protected void onResume(){super.onResume();foregroundUI=true;}
  @Override protected void onPause(){foregroundUI=false;if(wave!=null)wave.release();super.onPause();}
@@ -1041,7 +1064,7 @@ default:return 0;}}
   playback.playOn(ip,schemes.getOrDefault(ip,"https"),files,index,repeat,shuffle);
  }else notice(tr("Prøv igen","Try again","Erneut versuchen"));}
  final ServiceConnection connection=new ServiceConnection(){
- public void onServiceConnected(ComponentName n,IBinder binder){playback=((PlaybackService.LocalBinder)binder).get();bound=true;playback.repeatOne=prefs.getBoolean("one",false);for(Dlna.Entry t:playback.tracks.values())labels.put(t.uri,t.label());playback.listener=()->syncPlayback();reconnectKnown();
+ public void onServiceConnected(ComponentName n,IBinder binder){playback=((PlaybackService.LocalBinder)binder).get();bound=true;if(exiting)return;playback.repeatOne=prefs.getBoolean("one",false);for(Dlna.Entry t:playback.tracks.values())labels.put(t.uri,t.label());playback.listener=()->syncPlayback();reconnectKnown();
  if(streaming()){
   ip=playback.destination;schemes.put(ip,playback.protocol);files.clear();files.addAll(playback.queue);
   updateOutput();if(eqButton!=null)eqButton.setText(eqLabel());syncPlayback();return;

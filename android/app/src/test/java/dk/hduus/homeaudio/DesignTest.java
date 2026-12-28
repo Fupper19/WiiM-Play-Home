@@ -70,4 +70,44 @@ public class DesignTest {
    assertEquals("home",a.page);
   }
  }
+ public static class StopService extends PlaybackService {
+  java.util.List<String> sent=new java.util.concurrent.CopyOnWriteArrayList<>();
+  @Override String endpoint(String host,String scheme,String command){
+   sent.add(host+" "+command);return "OK";
+  }
+  void drain()throws Exception{
+   network.submit(()->{}).get(5,java.util.concurrent.TimeUnit.SECONDS);
+   org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+  }
+ }
+ @Test public void swipeStopsRemoteOnce()throws Exception{
+  for(String host:new String[]{"192.168.1.3","dlna:living","cast:kitchen"}){
+   org.robolectric.android.controller.ServiceController<StopService> c=Robolectric.buildService(StopService.class).create();
+   StopService service=c.get();
+   try{
+    service.destination=host;service.playing=true;service.ready=true;
+    service.sleep(10);service.index=0;service.queue.add(android.net.Uri.parse("http://192.168.1.2/song"));
+    int gen=service.generation;
+    service.onTaskRemoved(new Intent());service.exitPlayer();service.drain();
+    assertEquals(java.util.Collections.singletonList(host+" setPlayerCmd:stop"),service.sent);
+    assertTrue(service.generation>gen);assertFalse(service.playing);assertFalse(service.remote());
+    assertEquals(0,service.deadline);assertTrue(service.queue.isEmpty());assertEquals(-1,service.index);
+   }finally{c.destroy();}
+  }
+ }
+ @Test public void closeAndBackStopButMinimizingDoesNot()throws Exception{
+  for(boolean button:new boolean[]{true,false}){
+   org.robolectric.android.controller.ServiceController<StopService> c=Robolectric.buildService(StopService.class).create();
+   try(org.robolectric.android.controller.ActivityController<Screen> screen=Robolectric.buildActivity(Screen.class).setup()){
+    Screen a=screen.get();StopService service=c.get();a.playback=service;
+    a.ip="192.168.1.8";service.playing=true;
+    service.player=new android.media.MediaPlayer();
+    screen.pause().stop();assertTrue(service.playing);assertNotNull(service.player);
+    screen.restart().start().resume();
+    if(button)assertTrue(a.exitButton.performClick());else a.onBackPressed();
+    service.drain();assertTrue(a.exiting);assertFalse(service.playing);assertNull(service.player);
+    assertTrue(service.sent.isEmpty());
+   }finally{c.destroy();}
+  }
+ }
 }

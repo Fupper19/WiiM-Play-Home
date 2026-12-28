@@ -89,8 +89,19 @@ class Renderer {
    default:return "audio/mpeg";
   }
  }
- static String didl(String link){
-  return "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\"><item id=\"1\" parentID=\"0\" restricted=\"1\"><dc:title>Home Audio Player</dc:title><upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo=\"http-get:*:"+mime(link)+":*\">"+esc(link)+"</res></item></DIDL-Lite>";
+ static Renderer receiver(String id){
+  if(other(id))return known.get(id);
+  for(Renderer r:known.values())if(id.equals(r.host)&&r.av!=null)return r;
+  return null;
+ }
+ static String didl(String link,TrackInfo info){
+  String fields=tag("dc:title",info==null?"Home Audio Player":info.title);
+  if(info!=null){
+   if(!info.artist.isEmpty())fields+=tag("dc:creator",info.artist)+tag("upnp:artist",info.artist);
+   if(!info.album.isEmpty())fields+=tag("upnp:album",info.album);
+   if(!info.cover.isEmpty())fields+=tag("upnp:albumArtURI",info.cover);
+  }
+  return "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\"><item id=\"1\" parentID=\"0\" restricted=\"1\">"+fields+"<upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo=\"http-get:*:"+mime(link)+":*\">"+esc(link)+"</res></item></DIDL-Lite>";
  }
  String state()throws Exception{
   String s=Dlna.val(call("GetTransportInfo",""),"CurrentTransportState");
@@ -121,14 +132,15 @@ class Renderer {
   }
   return info.put("vol",vol).put("mute",mute);
  }
- synchronized String command(String cmd)throws Exception{
+ String command(String cmd)throws Exception{return command(cmd,null);}
+ synchronized String command(String cmd,TrackInfo info)throws Exception{
   if(cmd.equals("getPlayerStatus"))return status().toString();
   if(!cmd.startsWith("setPlayerCmd:"))throw new IOException("Unsupported");
   String action=cmd.substring("setPlayerCmd:".length());
   if(action.startsWith("play:")){
    String link=action.substring(5);
    String uri=tag("CurrentURI",link);
-   try{call("SetAVTransportURI",uri+tag("CurrentURIMetaData",didl(link)));}
+   try{call("SetAVTransportURI",uri+tag("CurrentURIMetaData",didl(link,info)));}
    catch(IOException e){call("SetAVTransportURI",uri+"<CurrentURIMetaData/>");}
    call("Play","<Speed>1</Speed>");
   }else if(action.startsWith("seek:")){

@@ -163,21 +163,39 @@ final class Artwork {
   a.artImage.setScaleType(ImageView.ScaleType.FIT_CENTER);a.artImage.setImageBitmap(b);
   a.artImage.setVisibility(0);a.cover.setVisibility(8);a.accent(b);
  }
- void file(Uri uri){
-  if(uri==null||uri.equals(a.artworkUri))return;
-  a.artworkUri=uri;int token=++a.artToken;
-  Dlna.Entry t=a.playback==null?null:a.playback.tracks.get(uri);
-  String displayName=a.current;
-  localTitle=t==null?"":t.label();
-  a.background.execute(()->{
-   Bitmap b=null;String song=t==null?"":t.label();
-   if(t!=null&&!t.art.isEmpty())try{b=decode(get(t.art));}catch(Exception ignored){}
+ // The screen and the receiver use one lookup for the same recording.
+ static final class Track {
+  String title,artist="",album="",song="",art="";
+  Bitmap picture;
+  boolean searched;
+  Track(String name){title=name;}
+  synchronized Bitmap image(boolean enabled){
+   if(picture==null&& !searched){
+    if(!art.isEmpty())try{picture=decode(get(art));}catch(Exception ignored){}
+    if(picture==null&&enabled)picture=online(song);
+    searched=enabled||picture!=null;
+   }
+   return picture;
+  }
+ }
+ private static Track cached;
+ private static String cacheKey="";
+ static synchronized Track readTrack(android.content.Context context,Uri uri,Dlna.Entry entry,String displayName,boolean enabled){
+  String key=uri.toString()+"\n"+enabled+"\n"+(entry==null?displayName:entry.label()+"\n"+entry.album+"\n"+entry.art);
+  if(cached!=null&&key.equals(cacheKey))return cached;
+  Track data=new Track(displayName);
+  if(entry!=null){
+   data.title=entry.title;data.artist=entry.artist;data.album=entry.album;data.song=entry.label();data.art=entry.art;
+  }else{
+   String album="",song="";Bitmap b=null;
    if("content".equals(uri.getScheme())||"file".equals(uri.getScheme())){
     MediaMetadataRetriever mm=new MediaMetadataRetriever();
     try{
-     mm.setDataSource(a,uri);
+     mm.setDataSource(context,uri);
      String title=mm.extractMetadata(7),artist=mm.extractMetadata(2);
      if(title!=null)song=PlayerTools.song(artist==null?"":artist,title);
+     String albumName=mm.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM);
+     if(albumName!=null)album=albumName;
      b=decode(mm.getEmbeddedPicture());
     }catch(Exception ignored){}finally{try{mm.release();}catch(Exception ignored){}}
     if(b==null&&"file".equals(uri.getScheme())&&uri.getPath()!=null){
@@ -186,16 +204,29 @@ final class Artwork {
       b=decode(read(in));if(b!=null)break;
      }catch(Exception ignored){}
     }
-    if(b==null&&android.os.Build.VERSION.SDK_INT>=29)try{b=a.getContentResolver().loadThumbnail(uri,new android.util.Size(900,900),null);}catch(Exception ignored){}
-    if(b==null)try(android.database.Cursor c=a.getContentResolver().query(uri,new String[]{"album_id"},null,null,null)){
-     if(c!=null&&c.moveToFirst())try(InputStream in=a.getContentResolver().openInputStream(Uri.parse("content://media/external/audio/albumart/"+c.getLong(0)))){b=decode(read(in));}
+    if(b==null&&android.os.Build.VERSION.SDK_INT>=29)try{b=context.getContentResolver().loadThumbnail(uri,new android.util.Size(900,900),null);}catch(Exception ignored){}
+    if(b==null)try(android.database.Cursor c=context.getContentResolver().query(uri,new String[]{"album_id"},null,null,null)){
+     if(c!=null&&c.moveToFirst())try(InputStream in=context.getContentResolver().openInputStream(Uri.parse("content://media/external/audio/albumart/"+c.getLong(0)))){b=decode(read(in));}
     }catch(Exception ignored){}
     if(song.isEmpty())song=parse("",displayName.replaceFirst("\\.[^.]+$",""));
    }
-   String label=song;
-   a.ui(()->{if(token==a.artToken)localTitle=label;});
-   if(b==null&&enabled())b=online(song);
-   Bitmap image=b;
+   data.album=album;data.picture=b;data.song=song;
+   String[] fields=song.split(" — ",2);
+   if(fields.length==2){data.artist=fields[0];data.title=fields[1];}
+   else if(!song.isEmpty())data.title=song;
+  }
+  cached=data;cacheKey=key;return data;
+ }
+ void file(Uri uri){
+  if(uri==null||uri.equals(a.artworkUri))return;
+  a.artworkUri=uri;int token=++a.artToken;
+  Dlna.Entry t=a.playback==null?null:a.playback.tracks.get(uri);
+  String displayName=a.current;
+  localTitle=t==null?"":t.label();
+  a.background.execute(()->{
+   Track track=readTrack(a,uri,t,displayName,enabled());
+   a.ui(()->{if(token==a.artToken)localTitle=track.song;});
+   Bitmap image=track.image(enabled());
    if(image!=null)a.ui(()->{if(token==a.artToken)display(image);});
   });
  }

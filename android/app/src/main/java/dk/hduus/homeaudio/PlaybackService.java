@@ -31,6 +31,30 @@ public class PlaybackService extends Service {
  volatile int generation;
  String destination="", protocol="";
  TrackServer stream;
+ TrackInfo currentInfo;
+ void replaceInfo(TrackInfo next){
+  if(currentInfo!=null)currentInfo.close();
+  currentInfo=next;
+ }
+ TrackInfo startTrack(String host,String scheme,Uri track,String label,Dlna.Entry entry,TrackServer server,boolean live,java.util.function.BooleanSupplier valid)throws Exception{
+  String cmd="setPlayerCmd:play:"+(server==null?track.toString():server.url());
+  Renderer receiver=Renderer.receiver(host);
+  if(receiver!=null&&!live){
+   TrackInfo info=null;
+   try{info=TrackInfo.create(this,host,track,entry,label);}catch(Exception ignored){}
+   if(!valid.getAsBoolean()){if(info!=null)info.close();throw new java.io.IOException();}
+   if(info!=null)try{
+    if(!MainActivity.accepted(receiver.command(cmd,info)))throw new java.io.IOException();
+    return info;
+   }catch(Exception e){
+    info.close();
+    if(Renderer.other(host))throw e;
+    // WiiM may not accept UPnP transport. Retain its normal audio path.
+   }
+  }
+  if(!valid.getAsBoolean())throw new java.io.IOException();
+  requireOK(host,scheme,cmd);return null;
+ }
  final Map<Uri,Dlna.Entry> tracks=new HashMap<>();
  boolean repeatOne,pausedByUser;
  long lastAt,lastDuration;
@@ -106,21 +130,21 @@ public class PlaybackService extends Service {
  void toSpeaker(int id,String host,String scheme){
   Uri track=source;String label=name;
   String old=destination,oldProtocol=protocol;TrackServer previous=stream;
-  boolean live=index<0;
+  boolean live=index<0;Dlna.Entry entry=tracks.get(track);
   long at=0,length=0;
   try{
    if(!live){at=remote()?lastAt:localPosition();length=remote()?lastDuration:localDuration();}
   }catch(Exception e){transferFailed(id);return;}
   long when=SystemClock.elapsedRealtime(),offset=at,total=length;
   network.execute(()->{
-   TrackServer server=null;boolean started=false;
+   TrackServer server=null;TrackInfo info=null;boolean started=false;
    try{
     if(id!=transferId)return;
     if(!networkTrack(track))server=share(host,track,label);
     else if(!live&&!Room.privateIp(track.getHost()))throw new java.io.IOException();
     if(id!=transferId){discard(host,scheme,server,false);return;}
     if(Renderer.known.containsKey(host))Renderer.known.get(host).live=live;
-    requireOK(host,scheme,"setPlayerCmd:play:"+(server==null?track.toString():server.url()));
+    info=startTrack(host,scheme,track,label,entry,server,live,()->id==transferId);
     started=true;
     boolean active=false;
     for(int i=0;i<24&&id==transferId;i++){
@@ -132,9 +156,10 @@ public class PlaybackService extends Service {
     if(!active||id!=transferId)throw new java.io.IOException();
     long pos=live?0:projected(offset,when,SystemClock.elapsedRealtime(),total);
     if(pos>=1000)requireOK(host,scheme,seekCommand(pos));
-    TrackServer opened=server;
+    TrackServer opened=server;TrackInfo readyInfo=info;
     main.post(()->{
      if(id!=transferId){
+      if(readyInfo!=null)readyInfo.close();
       Runnable cleanup=()->discard(host,scheme,opened,true);
       if(network.isShutdown())new Thread(cleanup,"Stop pending output").start();else network.execute(cleanup);
       return;
@@ -147,11 +172,12 @@ public class PlaybackService extends Service {
        discard(old,oldProtocol,previous,!same);
       });
      }
-     destination=host;protocol=scheme;stream=opened;lastAt=pos;lastDuration=total;
+     replaceInfo(readyInfo);destination=host;protocol=scheme;stream=opened;lastAt=pos;lastDuration=total;
      stopped=0;pausedByUser=false;ready=playing=true;status=Renderer.other(host)?Renderer.label(host):"WiiM · "+host;
      publish();watchTrack(++generation,host,scheme,0,true);
     });
    }catch(Exception e){
+    if(info!=null)info.close();
     discard(host,scheme,server,started);
     main.post(()->transferFailed(id));
    }
@@ -177,7 +203,7 @@ public class PlaybackService extends Service {
  void phoneReady(){
   if(!returning)return;
   String host=destination,scheme=protocol;TrackServer previous=stream;
-  stream=null;destination="";returning=transferring=false;transferId++;generation++;
+  replaceInfo(null);stream=null;destination="";returning=transferring=false;transferId++;generation++;
   network.execute(()->{
    boolean ok=false;
    for(int i=0;i<2&&!ok;i++)try{requireOK(host,scheme,"setPlayerCmd:stop");ok=true;}catch(Exception ignored){}
@@ -206,6 +232,7 @@ public class PlaybackService extends Service {
  }
  void playError(){if(returning)transferFailed(transferId);else finish();}
  void closeStream(){
+  replaceInfo(null);
   cancelTransfer();
   generation++;
   destination="";
@@ -224,7 +251,7 @@ public class PlaybackService extends Service {
   queue=new ArrayList<>(list);index=pos;repeat=r;shuffle=s;
   lastAt=lastDuration=stopped=0;pausedByUser=false;destination=a;protocol=scheme;source=item;
   Uri track=source;
-  name=title;String label=name;
+  name=title;String label=name;Dlna.Entry entry=tracks.get(track);
   playing=false;status=tr("Forbinder til afspiller","Connecting to player","Verbinde mit Player");publish();
   int token=generation;
   network.execute(()->{
@@ -232,19 +259,17 @@ public class PlaybackService extends Service {
    try{
     if(token!=generation)return;
     if(Renderer.known.containsKey(a))Renderer.known.get(a).live=pos<0;
-    if(networkTrack(track)){
-     if((pos>=0&&!Room.privateIp(track.getHost()))||!MainActivity.accepted(MainActivity.http(a,scheme,"setPlayerCmd:play:"+track)))throw new java.io.IOException();
-     main.post(()->{if(token==generation)watchTrack(token,a,scheme,0,false);});
-     return;
-    }
-    server=share(a,track,label);
-    if(token!=generation){server.close();return;}
-    String result=MainActivity.http(a,scheme,"setPlayerCmd:play:"+server.url());
-    if(!MainActivity.accepted(result))throw new java.io.IOException();
+    if(!networkTrack(track))server=share(a,track,label);
+    else if(pos>=0&&!Room.privateIp(track.getHost()))throw new java.io.IOException();
+    TrackInfo info=startTrack(a,scheme,track,label,entry,server,pos<0,()->token==generation);
     TrackServer opened=server;
     main.post(()->{
-     if(token!=generation){opened.close();return;}
-     stream=opened;watchTrack(token,a,scheme,0,false);
+     if(token!=generation){
+      if(opened!=null)opened.close();
+      if(info!=null)info.close();
+      return;
+     }
+     replaceInfo(info);stream=opened;watchTrack(token,a,scheme,0,false);
     });
    }catch(Exception e){
     if(server!=null)server.close();

@@ -85,7 +85,15 @@ public class CastOutput extends Renderer {
    default:return "buffering";
   }
  }
- @Override String command(String cmd)throws Exception{
+ static MediaMetadata metadata(TrackInfo track){
+  MediaMetadata m=new MediaMetadata(MediaMetadata.MEDIA_TYPE_MUSIC_TRACK);
+  m.putString(MediaMetadata.KEY_TITLE,track.title);
+  if(!track.artist.isEmpty())m.putString(MediaMetadata.KEY_ARTIST,track.artist);
+  if(!track.album.isEmpty())m.putString(MediaMetadata.KEY_ALBUM_TITLE,track.album);
+  if(!track.cover.isEmpty())m.addImage(new com.google.android.gms.common.images.WebImage(android.net.Uri.parse(track.cover)));
+  return m;
+ }
+ @Override String command(String cmd,TrackInfo track)throws Exception{
   CompletableFuture<String> result=new CompletableFuture<>();
   new Handler(Looper.getMainLooper()).post(()->{
    try{
@@ -102,7 +110,9 @@ public class CastOutput extends Renderer {
     com.google.android.gms.common.api.PendingResult<RemoteMediaClient.MediaChannelResult> reply;
     if(action.startsWith("play:")){
      String link=action.substring(5);
-     MediaInfo info=new MediaInfo.Builder(link).setContentType(mime(link)).setStreamType(live?MediaInfo.STREAM_TYPE_LIVE:MediaInfo.STREAM_TYPE_BUFFERED).build();
+     MediaInfo.Builder builder=new MediaInfo.Builder(link).setContentType(mime(link)).setStreamType(live?MediaInfo.STREAM_TYPE_LIVE:MediaInfo.STREAM_TYPE_BUFFERED);
+     if(track!=null)builder.setMetadata(metadata(track));
+     MediaInfo info=builder.build();
      reply=m.load(new MediaLoadRequestData.Builder().setMediaInfo(info).setAutoplay(true).build());
     }else if(action.startsWith("vol:")){s.setVolume(Integer.parseInt(action.substring(4))/100.0);result.complete("OK");return;}
     else if(action.startsWith("mute:")){s.setMute(action.endsWith(":1"));result.complete("OK");return;}

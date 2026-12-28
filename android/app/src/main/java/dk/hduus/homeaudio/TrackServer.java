@@ -21,7 +21,7 @@ final class TrackServer implements Closeable {
 
  TrackServer(InetAddress local, InetAddress peer, Source source, long size, String type, String name) throws IOException {
   this.peer=peer; this.source=source; this.size=size;
-  mime=type!=null&&type.matches("audio/[a-zA-Z0-9.+_-]+")?type:"application/octet-stream";
+  mime="image/jpeg".equals(type)?type:type!=null&&type.matches("audio/[a-zA-Z0-9.+_-]+")?type:"application/octet-stream";
   String suffix=name.substring(name.lastIndexOf('.')+1);
   path="/"+UUID.randomUUID()+(suffix.matches("[A-Za-z0-9]{1,6}")?"."+suffix:"");
   server=new ServerSocket(0,4,local);
@@ -60,6 +60,18 @@ final class TrackServer implements Closeable {
   String[] req=lines[0].split(" ");
   if(req.length!=3||!req[1].equals(path)||!(req[0].equals("HEAD")||req[0].equals("GET"))){
    reply(out,"404 Not Found");return;
+  }
+  if("image/jpeg".equals(mime)){
+   try(InputStream image=source.open()){
+    if(image==null){reply(out,"404 Not Found");return;}
+    // JPEG sources are in-memory byte streams.
+    reply(out,"200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: "+image.available()+"\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: private, max-age=300");
+    if(req[0].equals("GET")){
+     byte[] buffer=new byte[16384];int n;
+     while((n=image.read(buffer))!=-1)out.write(buffer,0,n);
+    }
+   }
+   return;
   }
   long start=0,end=size-1;
   boolean partial=false;

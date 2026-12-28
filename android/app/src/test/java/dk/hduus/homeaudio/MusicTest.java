@@ -153,4 +153,24 @@ public class MusicTest {
    assertTrue(s.sent.get(2).startsWith("setPlayerCmd:seek:"));assertEquals("setPlayerCmd:stop",s.sent.get(3));
   }finally{s.network.shutdownNow();}
  }
+ @Test public void metadataTravelsWithMusic()throws Exception{
+  String link="http://192.168.1.3/a.flac?x=3&y=4";
+  Dlna.Entry entry=new Dlna.Entry();entry.title="Sø & strand";entry.artist="A < B";entry.album="Sommer";
+  entry.art="http://192.168.1.3/image.jpg?size=500&track=1";entry.uri=Uri.parse(link);
+  TrackInfo info=TrackInfo.create(org.robolectric.RuntimeEnvironment.getApplication(),"192.168.1.8",entry.uri,entry,entry.label());
+  org.w3c.dom.Element d=Dlna.xml(Renderer.didl(link,info)).getDocumentElement();
+  assertEquals(entry.title,Dlna.val(d,"title"));assertEquals(entry.album,Dlna.val(d,"album"));
+  assertEquals(entry.artist,Dlna.val(d,"artist"));assertEquals(entry.art,Dlna.val(d,"albumArtURI"));
+  assertEquals(link,Dlna.val(d,"res"));
+  com.google.android.gms.cast.MediaMetadata m=CastOutput.metadata(info);
+  assertEquals(entry.art,m.getImages().get(0).getUrl().toString());
+  assertEquals(entry.title,m.getString(com.google.android.gms.cast.MediaMetadata.KEY_TITLE));
+  TrackInfo next=new TrackInfo(new Artwork.Track("Næste"));
+  assertTrue(CastOutput.metadata(next).getImages().isEmpty());
+  assertFalse(Renderer.didl(link,next).contains("albumArtURI"));
+  Renderer r=new Renderer();r.host="192.168.1.8";r.av=new URL("http://192.168.1.8/ctrl");
+  Renderer.known.put("dlna:test",r);
+  try{assertSame(r,Renderer.receiver(r.host));assertSame(r,Renderer.receiver("dlna:test"));}
+  finally{Renderer.known.remove("dlna:test");}
+ }
 }

@@ -4,6 +4,14 @@ import java.net.*;
 public class StreamTest {
  public static void main(String[] args)throws Exception{
   InetAddress local=InetAddress.getByName("127.0.0.1");
+  byte[] image={(byte)255,(byte)216,1,2,(byte)255,(byte)217};
+  try(TrackServer pic=new TrackServer(local,local,()->new ByteArrayInputStream(image),-1,"image/jpeg","cover.jpg")){
+   HttpURLConnection meta=open(pic.url());meta.setRequestMethod("HEAD");
+   assert "image/jpeg".equals(meta.getContentType());
+   assert meta.getContentLength()==image.length;
+   assert java.util.Arrays.equals(image,open(pic.url()).getInputStream().readAllBytes());
+   assert open(pic.url()+"invalid").getResponseCode()==404;
+  }
   try(TrackServer server=new TrackServer(local,local,()->new ByteArrayInputStream("abcdef".getBytes()),6,"audio/mpeg","sample.mp3")){
    String url=server.url();
    assert url.endsWith(".mp3");

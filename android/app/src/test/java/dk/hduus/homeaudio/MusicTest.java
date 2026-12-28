@@ -50,4 +50,60 @@ public class MusicTest {
   f.playing=false;assertFalse(f.playNext());assertEquals(2,f.opens);
   f.playing=true;assertTrue(f.playNext());assertEquals(second,f.source);assertFalse(f.playNext());assertEquals(3,f.opens);f.repeat=true;f.step(1);assertEquals(first,f.source);f.step(-1);assertEquals(second,f.source);
  }
+ static class Simulated extends PlaybackService {
+  java.util.List<String> sent=new java.util.concurrent.CopyOnWriteArrayList<>();
+  boolean watched,released,failed,readyToPlay;
+  long offset;
+  @Override long localPosition(){return 42000;}
+  @Override long localDuration(){return 180000;}
+  @Override String endpoint(String host,String protocol,String cmd){
+   sent.add(cmd);
+   if(cmd.equals("getPlayerStatus"))return "{\"status\":\"play\",\"curpos\":53000}";
+   return "OK";
+  }
+  @Override void publish(){}
+  @Override void watchTrack(int t,String host,String scheme,int misses,boolean started){watched=true;}
+  @Override void releasePlayer(){released=true;}
+  @Override void transferFailed(int id){failed=true;}
+  @Override void open(Uri u,String name){offset=returnAt;readyToPlay=true;}
+  void init(boolean live){
+   audio=(android.media.AudioManager)org.robolectric.RuntimeEnvironment.getApplication().getSystemService("audio");
+   focus=new android.media.AudioFocusRequest.Builder(1).build();
+   playing=ready=true;index=live?-1:1;
+   source=Uri.parse(live?"https://example.org/radio":"http://192.168.1.3/b");
+   queue.add(Uri.parse("http://192.168.1.3/a"));queue.add(source);
+  }
+  void drain()throws Exception{
+   network.submit(()->{}).get(4,java.util.concurrent.TimeUnit.SECONDS);
+   org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+  }
+ }
+ @Test public void moveBothWays()throws Exception{
+  for(boolean live:new boolean[]{false,true}){
+   Simulated s=new Simulated();s.init(live);
+   try{
+    s.switchOutput("192.168.1.6","https");
+    assertFalse(s.released);s.drain();
+    assertTrue(s.released);assertTrue(s.watched);assertFalse(s.failed);
+    assertEquals("192.168.1.6",s.destination);
+    assertEquals("setPlayerCmd:play:"+s.source,s.sent.get(0));
+    if(live)assertEquals(2,s.sent.size());else assertTrue(s.sent.get(2).startsWith("setPlayerCmd:seek:42"));
+    s.switchOutput("","https");s.drain();assertTrue(s.readyToPlay);assertEquals(53000,s.offset);
+    assertFalse(s.sent.contains("setPlayerCmd:stop"));s.phoneReady();s.drain();
+    assertTrue(s.sent.contains("setPlayerCmd:stop"));assertEquals("",s.destination);
+    assertEquals(live?-1:1,s.index);assertEquals(2,s.queue.size());
+   }finally{s.network.shutdownNow();}
+  }
+ }
+ @Test public void rejectOrCancel()throws Exception{
+  Simulated s=new Simulated(){@Override String endpoint(String h,String p,String c){return "ERROR";}};
+  s.init(false);
+  try{
+   s.switchOutput("","https");assertFalse(s.transferring);
+   s.switchOutput("192.168.1.6","https");s.drain();
+   assertTrue(s.failed);assertFalse(s.released);assertTrue(s.playing);assertEquals("",s.destination);
+   assertEquals(45500,PlaybackService.projected(42000,1000,4500,180000));
+   assertEquals("setPlayerCmd:seek:45",PlaybackService.seekCommand(45500));
+  }finally{s.network.shutdownNow();}
+ }
 }

@@ -44,7 +44,158 @@ public class PlaybackService extends Service {
   return stream==null||stream.downloaded;
  }
  boolean remote(){return !destination.isEmpty();}
+ // Keep the source active until the new output is ready.
+ volatile int transferId;
+ boolean transferring,returning;
+ long returnAt,returnTime;
+ String endpoint(String host,String scheme,String cmd)throws Exception{
+  return MainActivity.http(host,scheme,cmd);
+ }
+ static long projected(long at,long time,long now,long duration){
+  long position=Math.max(0,at)+Math.max(0,now-time);
+  return duration>0?Math.min(position,Math.max(0,duration-250)):position;
+ }
+ static String seekCommand(long millis){
+  return "setPlayerCmd:seek:"+Math.max(0,millis/1000);
+ }
+ void transferFailed(int id){
+  if(id!=transferId)return;
+  boolean restore=returning;
+  cancelTransfer();
+  status=tr("Kunne ikke skifte lydudgang","Could not switch output","Ausgabewechsel fehlgeschlagen");
+  android.widget.Toast.makeText(this,status,android.widget.Toast.LENGTH_LONG).show();
+  if(restore)watchTrack(generation,destination,protocol,0,true);
+  publish();
+ }
+ void cancelTransfer(){
+  transferId++;transferring=false;
+  if(returning){
+   returning=false;releasePlayer();audio.abandonAudioFocusRequest(focus);
+   ready=true;playing=true;
+  }
+ }
+ void switchOutput(String host,String scheme){
+  if(transferring||!playing||source==null||destination.equals(host)||(!host.isEmpty()&&remote()))return;
+  int id=++transferId;
+  transferring=true;
+  if(host.isEmpty())toPhone(id);
+  else toSpeaker(id,host,scheme);
+  main.postDelayed(()->{if(transferring&&transferId==id)transferFailed(id);},20000);
+ }
+ TrackServer share(String host,Uri track,String label)throws Exception{
+  java.net.InetAddress peer=java.net.InetAddress.getByName(host),local;
+  try(java.net.DatagramSocket route=new java.net.DatagramSocket()){
+   route.connect(peer,80);local=route.getLocalAddress();
+  }
+  if(!Room.privateIp(local.getHostAddress()))throw new java.io.IOException();
+  long length;
+  try(android.content.res.AssetFileDescriptor fd=getContentResolver().openAssetFileDescriptor(track,"r")){
+   length=fd.getLength();
+  }
+  return new TrackServer(local,peer,()->getContentResolver().openInputStream(track),length,getContentResolver().getType(track),label);
+ }
+ void requireOK(String host,String scheme,String cmd)throws Exception{
+  if(!MainActivity.accepted(endpoint(host,scheme,cmd)))throw new java.io.IOException();
+ }
+ void discard(String host,String scheme,TrackServer server,boolean started){
+  if(started)try{endpoint(host,scheme,"setPlayerCmd:stop");}catch(Exception ignored){}
+  if(server!=null)server.close();
+ }
+ long localPosition(){return player.getCurrentPosition();}
+ long localDuration(){return player.getDuration();}
+ void toSpeaker(int id,String host,String scheme){
+  Uri track=source;String label=name;
+  boolean live=index<0;
+  long at=0,length=0;
+  try{
+   if(!live){at=localPosition();length=localDuration();}
+  }catch(Exception e){transferFailed(id);return;}
+  long when=SystemClock.elapsedRealtime(),offset=at,total=length;
+  network.execute(()->{
+   TrackServer server=null;boolean started=false;
+   try{
+    if(id!=transferId)return;
+    if(!networkTrack(track))server=share(host,track,label);
+    else if(!live&&!Room.privateIp(track.getHost()))throw new java.io.IOException();
+    if(id!=transferId){discard(host,scheme,server,false);return;}
+    requireOK(host,scheme,"setPlayerCmd:play:"+(server==null?track.toString():server.url()));
+    started=true;
+    boolean active=false;
+    for(int i=0;i<24&&id==transferId;i++){
+     Thread.sleep(250);
+     org.json.JSONObject info=new org.json.JSONObject(endpoint(host,scheme,"getPlayerStatus"));
+     String state=info.optString("status");
+     if("play".equalsIgnoreCase(state)||"playing".equalsIgnoreCase(state)){active=true;break;}
+    }
+    if(!active||id!=transferId)throw new java.io.IOException();
+    long pos=live?0:projected(offset,when,SystemClock.elapsedRealtime(),total);
+    if(pos>=1000)requireOK(host,scheme,seekCommand(pos));
+    TrackServer opened=server;
+    main.post(()->{
+     if(id!=transferId){
+      network.execute(()->discard(host,scheme,opened,true));return;
+     }
+     transferring=false;releasePlayer();audio.abandonAudioFocusRequest(focus);
+     destination=host;protocol=scheme;stream=opened;lastAt=pos;lastDuration=total;
+     stopped=0;pausedByUser=false;ready=playing=true;status="WiiM · "+host;
+     publish();watchTrack(++generation,host,scheme,0,true);
+    });
+   }catch(Exception e){
+    discard(host,scheme,server,started);
+    main.post(()->transferFailed(id));
+   }
+  });
+ }
+ void toPhone(int id){
+  String host=destination,scheme=protocol;
+  returning=true;generation++;
+  network.execute(()->{
+   try{
+    org.json.JSONObject info=new org.json.JSONObject(endpoint(host,scheme,"getPlayerStatus"));
+    long pos=info.optLong("curpos",-1),time=SystemClock.elapsedRealtime();
+    String state=info.optString("status");
+    if(!"play".equalsIgnoreCase(state)&&!"playing".equalsIgnoreCase(state))throw new java.io.IOException();
+    main.post(()->{
+     if(id!=transferId)return;
+     returnAt=pos<0?lastAt:pos;returnTime=time;
+     open(source,name);
+    });
+   }catch(Exception error){main.post(()->transferFailed(id));}
+  });
+ }
+ void phoneReady(){
+  if(!returning)return;
+  String host=destination,scheme=protocol;TrackServer previous=stream;
+  stream=null;destination="";returning=transferring=false;transferId++;generation++;
+  network.execute(()->{
+   boolean ok=false;
+   for(int i=0;i<2&&!ok;i++)try{requireOK(host,scheme,"setPlayerCmd:stop");ok=true;}catch(Exception ignored){}
+   if(previous!=null)previous.close();
+   if(!ok)main.post(()->android.widget.Toast.makeText(this,tr("Kontrollér om WiiM er stoppet","Check if WiiM stopped","WiiM-Wiedergabe prüfen"),1).show());
+  });
+ }
+ void prepared(MediaPlayer m){
+  if(player!=m)return;
+  try{
+   ready=true;setupEq();
+   if(returning&&index>=0){
+    long target=projected(returnAt,returnTime,SystemClock.elapsedRealtime(),m.getDuration());
+    if(target>=250){
+     m.setOnSeekCompleteListener(p->{if(player==p&&returning){p.setOnSeekCompleteListener(null);startPhone(p);}});
+     m.seekTo(target,MediaPlayer.SEEK_CLOSEST);return;
+    }
+   }
+   startPhone(m);
+  }catch(Exception error){playError();}
+ }
+ void startPhone(MediaPlayer m){
+  try{
+   m.start();phoneReady();playing=true;status=tr("Afspiller","Playing","Wiedergabe");publish();
+  }catch(Exception e){playError();}
+ }
+ void playError(){if(returning)transferFailed(transferId);else finish();}
  void closeStream(){
+  cancelTransfer();
   generation++;
   destination="";
   if(stream!=null){stream.close();stream=null;}
@@ -54,11 +205,14 @@ public class PlaybackService extends Service {
   network.execute(()->{try{MainActivity.http(a,scheme,cmd);}catch(Exception ignored){}});
  }
  void playOn(String a,String scheme,ArrayList<Uri> list,int pos,boolean r,boolean s){
+  playRemote(a,scheme,list,pos,r,s,list.get(pos),displayName(list.get(pos)));
+ }
+ void playRemote(String a,String scheme,ArrayList<Uri> list,int pos,boolean r,boolean s,Uri item,String title){
   closeStream();releasePlayer();
   queue=new ArrayList<>(list);index=pos;repeat=r;shuffle=s;
-  lastAt=lastDuration=stopped=0;pausedByUser=false;destination=a;protocol=scheme;source=queue.get(pos);
+  lastAt=lastDuration=stopped=0;pausedByUser=false;destination=a;protocol=scheme;source=item;
   Uri track=source;
-  name=displayName(track);String label=name;
+  name=title;String label=name;
   playing=false;status=tr("Forbinder til WiiM","Connecting to WiiM","Verbinde mit WiiM");publish();
   int token=generation;
   network.execute(()->{
@@ -66,21 +220,11 @@ public class PlaybackService extends Service {
    try{
     if(token!=generation)return;
     if(networkTrack(track)){
-     if(!Room.privateIp(track.getHost())||!MainActivity.accepted(MainActivity.http(a,scheme,"setPlayerCmd:play:"+track)))throw new java.io.IOException();
+     if((pos>=0&&!Room.privateIp(track.getHost()))||!MainActivity.accepted(MainActivity.http(a,scheme,"setPlayerCmd:play:"+track)))throw new java.io.IOException();
      main.post(()->{if(token==generation)watchTrack(token,a,scheme,0,false);});
      return;
     }
-    java.net.InetAddress peer=java.net.InetAddress.getByName(a),local;
-    try(java.net.DatagramSocket route=new java.net.DatagramSocket()){
-     route.connect(peer,80);local=route.getLocalAddress();
-    }
-    if(!Room.privateIp(local.getHostAddress()))throw new java.io.IOException();
-    long length;
-    try(android.content.res.AssetFileDescriptor fd=getContentResolver().openAssetFileDescriptor(track,"r")){
-     length=fd.getLength();
-    }
-    String type=getContentResolver().getType(track);
-    server=new TrackServer(local,peer,()->getContentResolver().openInputStream(track),length,type,label);
+    server=share(a,track,label);
     if(token!=generation){server.close();return;}
     String result=MainActivity.http(a,scheme,"setPlayerCmd:play:"+server.url());
     if(!MainActivity.accepted(result))throw new java.io.IOException();
@@ -121,7 +265,7 @@ public class PlaybackService extends Service {
        boolean ended=completed(at,duration);
        long timer=getSharedPreferences("audio_settings",0).getLong("sleep:"+a,0);
        boolean expired=timer>0&&Math.abs(System.currentTimeMillis()-timer)<12000;
-       if(ended&&!expired&&advance())playOn(a,scheme,queue,index,repeat,shuffle);
+       if(index>=0&&ended&&!expired&&advance())playOn(a,scheme,queue,index,repeat,shuffle);
        else{status=tr("Stoppet","Stopped","Gestoppt");finish();}
        return;
       }
@@ -184,7 +328,7 @@ public class PlaybackService extends Service {
    @Override public void onIsPlayingChanged(boolean value){
     if(r!=radio)return;
     playing=value;
-    if(value){ready=true;status=tr("Afspiller","Playing","Wiedergabe");}
+    if(value){phoneReady();ready=true;status=tr("Afspiller","Playing","Wiedergabe");}
     else if(ready)status="Pause";
     publish();
    }
@@ -212,15 +356,15 @@ public class PlaybackService extends Service {
   deadline=minutes==0?0:SystemClock.elapsedRealtime()+minutes*60000L;
   if(deadline!=0)main.post(timeout);
  }
- void open(Uri u,String title){releasePlayer();source=u;name=title;status=tr("Indlæser...","Loading...","Laden...");ready=false;playing=false;publish();try{
-  if(audio.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){status=tr("Lydoptaget","Audio busy","Audio belegt");finish();return;}
+ void open(Uri u,String title){if(!returning)cancelTransfer();releasePlayer();source=u;name=title;status=tr("Indlæser...","Loading...","Laden...");ready=false;playing=false;publish();try{
+  if(audio.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){status=tr("Lydoptaget","Audio busy","Audio belegt");playError();return;}
   if(index<0&&!fallback){openRadio(u);return;}fallback=false;
   MediaPlayer p=new MediaPlayer();player=p;p.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());p.setDataSource(this,u);p.setVolume(1f,1f);
-  p.setOnPreparedListener(m->{if(player==m){ready=true;setupEq();m.start();playing=true;status=tr("Afspiller","Playing","Wiedergabe");publish();}});
+  p.setOnPreparedListener(this::prepared);
   p.setOnCompletionListener(m->{if(player!=m||!playing)return;if(!playNext()){status=tr("Færdig","Finished","Beendet");finish();}});
-  p.setOnErrorListener((m,a,b)->{if(player==m){status=tr("Afspilningsfejl","Playback error","Wiedergabefehler");finish();}return true;});
+  p.setOnErrorListener((m,a,b)->{if(player==m){status=tr("Afspilningsfejl","Playback error","Wiedergabefehler");playError();}return true;});
   p.prepareAsync();
- }catch(Exception e){status=tr("Afspilningsfejl","Playback error","Wiedergabefehler");finish();}}
+ }catch(Exception e){status=tr("Afspilningsfejl","Playback error","Wiedergabefehler");playError();}}
  void applyEq(){
   android.content.SharedPreferences p=getSharedPreferences("audio_settings",0);
   int[][] curves={{0,0,0,0,0},{0,0,0,0,0},{0,0,0,0,0},{4,2,-2,2,4},{3,1,0,2,3},{-1,2,4,2,-1},{6,4,0,-1,-1},{-3,-1,3,4,1}};
@@ -241,12 +385,13 @@ public class PlaybackService extends Service {
  }
  boolean advance(){if(queue.isEmpty())return false;if(repeatOne&&index>=0)return true;if(shuffle&&queue.size()>1){index=(index+1+random.nextInt(queue.size()-1))%queue.size();return true;}if(index+1<queue.size()){index++;return true;}if(repeat){index=0;return true;}return false;}
  void step(int n){
+  if(transferring)return;
   if(index<0||queue.size()<2)return;
   int target=index+n;
   if(repeat)target=Math.floorMod(target,queue.size());
   if(target>=0&&target<queue.size()){index=target;if(remote()){playOn(destination,protocol,queue,index,repeat,shuffle);return;}Uri u=queue.get(index);open(u,displayName(u));}}
- void resumePlayback(){if(radio!=null){if(audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED)radio.play();return;}if(remote()){pausedByUser=false;command("setPlayerCmd:resume");return;}if(player!=null&&ready)try{if(audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED){player.start();playing=true;status=tr("Afspiller","Playing","Wiedergabe");publish();}}catch(Exception ignored){}}
- void pause(){if(radio!=null){radio.pause();return;}if(remote()){pausedByUser=true;command("setPlayerCmd:pause");return;}if(player!=null&&ready)try{if(player.isPlaying())player.pause();playing=false;status="Pause";publish();}catch(Exception ignored){}}
+ void resumePlayback(){if(transferring)return;if(radio!=null){if(audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED)radio.play();return;}if(remote()){pausedByUser=false;command("setPlayerCmd:resume");return;}if(player!=null&&ready)try{if(audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED){player.start();playing=true;status=tr("Afspiller","Playing","Wiedergabe");publish();}}catch(Exception ignored){}}
+ void pause(){if(transferring){boolean restore=returning;cancelTransfer();if(restore)watchTrack(generation,destination,protocol,0,true);}if(radio!=null){radio.pause();return;}if(remote()){pausedByUser=true;command("setPlayerCmd:pause");return;}if(player!=null&&ready)try{if(player.isPlaying())player.pause();playing=false;status="Pause";publish();}catch(Exception ignored){}}
  void toggle(){if(playing)pause();else resumePlayback();}
  void stopPlayback(){if(remote())command("setPlayerCmd:stop");status=tr("Stoppet","Stopped","Gestoppt");finish();}
  void finish(){boolean wasRemote=remote();sleep(0);closeStream();releasePlayer();playing=false;audio.abandonAudioFocusRequest(focus);publishState();stopForeground(true);foreground=false;stopSelf();if(wasRemote)index=-1;if(listener!=null)listener.run();}

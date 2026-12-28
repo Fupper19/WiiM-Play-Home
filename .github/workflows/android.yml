@@ -1,4 +1,4 @@
-name: Android APK
+name: Google TV APK
 on:
   workflow_dispatch:
   push:
@@ -47,29 +47,16 @@ jobs:
       - name: Verify signature
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify android/app/build/outputs/apk/debug/app-debug.apk
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > /tmp/tv-badging
+          grep -F 'leanback-launchable-activity' /tmp/tv-badging
+          grep -F 'android.software.leanback' /tmp/tv-badging
+          grep -F "uses-feature-not-required: name='android.hardware.touchscreen'" /tmp/tv-badging
+          unzip -Z1 "$APK" | grep 'tv_banner.png'
       - name: Name APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk Home-Audio-Player-Android-1.4.1-beta2.apk
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk Home-Audio-Player-Google-TV-1.0-beta1.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Home-Audio-Player-Android
-          path: Home-Audio-Player-Android-1.4.1-beta2.apk
+          name: Home-Audio-Player-Google-TV
+          path: Home-Audio-Player-Google-TV-1.0-beta1.apk
           if-no-files-found: error
-  publish:
-    needs: build
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      actions: read
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: Home-Audio-Player-Android
-      - name: Publish verified APKs
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          for f in *.apk; do "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$f"; done
-          sha256sum *.apk > SHA256SUMS
-          gh release create android-1.4.1-beta2 --target "$GITHUB_SHA" --prerelease --title "Home Audio Player · Android 1.4.1 Beta 2" --notes "Send music artwork and track information to compatible network players. Separate debug-signed APK." *.apk SHA256SUMS

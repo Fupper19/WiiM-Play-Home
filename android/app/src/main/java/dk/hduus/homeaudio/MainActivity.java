@@ -18,6 +18,76 @@ import javax.net.ssl.*;
 import org.json.JSONObject;
 
 public class MainActivity extends Activity {
+ boolean television;
+ boolean tvMode(){return true;}
+ void focusRing(View v){
+  if(!television)return;
+  v.setFocusable(true);
+  android.graphics.drawable.StateListDrawable states=new android.graphics.drawable.StateListDrawable();
+  android.graphics.drawable.GradientDrawable edge=shape(Color.TRANSPARENT,12);
+  edge.setStroke(dp(4),Color.rgb(255,201,77));
+  states.addState(new int[]{android.R.attr.state_focused},edge);
+  states.addState(new int[]{},new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+  v.setForeground(states);
+ }
+ void focusContent(){
+  if(!television)return;
+  if(page.equals("home")){if(playButton!=null)playButton.requestFocus();return;}
+  if(page.equals("radio")&&list.getChildCount()>0){list.getChildAt(0).requestFocus();return;}
+  for(View item:body.getFocusables(View.FOCUS_FORWARD)){
+   if(item.isShown()&&item.isEnabled()&&item.requestFocus())return;
+  }
+ }
+ void openSection(int section){
+  switch(section){
+   case 0:home();break;
+   case 1:radio();break;
+   case 2:music();break;
+   case 3:settings();break;
+  }
+  focusContent();
+ }
+ @Override public boolean dispatchKeyEvent(KeyEvent event){
+  if(!television)return super.dispatchKeyEvent(event);
+  int key=event.getKeyCode();
+  if(key==KeyEvent.KEYCODE_DPAD_RIGHT&&nav!=null&&nav.hasFocus()){
+   if(event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()==0){
+    int selected=nav.indexOfChild(nav.getFocusedChild());
+    if(selected>=0)openSection(selected);
+   }
+   return true;
+  }
+  if(key==KeyEvent.KEYCODE_DPAD_LEFT&&!full&&nav!=null&&!nav.hasFocus()){
+   View current=getCurrentFocus();
+   if(current!=null&&!(current instanceof EditText)&&!(current instanceof SeekBar)){
+    View target=current.focusSearch(View.FOCUS_LEFT);
+    if(target==null||nav.indexOfChild(target)>=0){
+     if(event.getAction()==KeyEvent.ACTION_DOWN){
+      int selected=Arrays.asList("home","radio","music","settings").indexOf(page);
+      nav.getChildAt(Math.max(0,selected)).requestFocus();
+     }
+     return true;
+    }
+   }
+  }
+  Runnable action;
+  switch(key){
+   case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:action=this::toggle;break;
+   case KeyEvent.KEYCODE_MEDIA_PLAY:action=()->{if(!playing)toggle();};break;
+   case KeyEvent.KEYCODE_MEDIA_PAUSE:action=()->{if(playing)toggle();};break;
+   case KeyEvent.KEYCODE_MEDIA_STOP:action=this::stop;break;
+   case KeyEvent.KEYCODE_MEDIA_PREVIOUS:action=()->step(-1);break;
+   case KeyEvent.KEYCODE_MEDIA_NEXT:action=()->step(1);break;
+   case KeyEvent.KEYCODE_MENU:action=this::outputs;break;
+   default:return super.dispatchKeyEvent(event);
+  }
+  if(event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()==0)action.run();
+  return true;
+ }
+ @Override public void startActivityForResult(Intent i,int code){
+  try{super.startActivityForResult(i,code);}
+  catch(ActivityNotFoundException e){notice(tr("TV'et kan ikke åbne denne filvælger. Brug Musik → DLNA til musik.","No file picker. Use Music → DLNA for music.","Keine Dateiauswahl. Musik → DLNA verwenden."));}
+ }
  int mint=Color.rgb(85,230,198), bg=Color.rgb(9,14,17);
  final ExecutorService worker=Executors.newSingleThreadExecutor();
  final Handler handler=new Handler(Looper.getMainLooper());
@@ -32,7 +102,7 @@ public class MainActivity extends Activity {
  int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
  android.graphics.drawable.GradientDrawable shape(int color,int radius){android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
  TextView text(String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setPadding(dp(6),dp(5),dp(6),dp(5));return t;}
- Button button(String s,Runnable action){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(13);b.setTextColor(mint);b.setBackground(shape(panel,14));b.setMinHeight(dp(44));b.setMinimumHeight(0);b.setMinimumWidth(0);b.setPadding(dp(5),dp(4),dp(5),dp(4));b.setOnClickListener(v->action.run());return b;}
+ Button button(String s,Runnable action){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(television?16:13);focusRing(b);b.setTextColor(mint);b.setBackground(shape(panel,14));b.setMinHeight(dp(44));b.setMinimumHeight(0);b.setMinimumWidth(0);b.setPadding(dp(5),dp(4),dp(5),dp(4));b.setOnClickListener(v->action.run());return b;}
  LinearLayout row(){LinearLayout r=new LinearLayout(this);r.setOrientation(0);r.setGravity(Gravity.CENTER_VERTICAL);return r;}
  LinearLayout column(){LinearLayout r=new LinearLayout(this);r.setOrientation(1);return r;}
  void weighted(LinearLayout r,View v){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(48),1);p.setMargins(dp(3),dp(3),dp(3),dp(3));r.addView(v,p);}
@@ -108,28 +178,33 @@ default:return 0;}}
  android.graphics.drawable.Drawable art=artImage.getDrawable();
  accent(art instanceof android.graphics.drawable.BitmapDrawable?((android.graphics.drawable.BitmapDrawable)art).getBitmap():null);
  }if(mini!=null)mini.setText((playing?"▶  ":"Ⅱ  ")+title.getText());}
- void about(){new AlertDialog.Builder(this).setTitle("Home Audio Player 1.4.1 Beta 2").setMessage("unofficial controller for wiim devices\n\n"+tr("Udviklet af HDUUS i samarbejde med ChatGPT","Developed by HDUUS with ChatGPT","Entwickelt von HDUUS mit ChatGPT")+"\nGPL v3+").setPositiveButton("OK",null).show();}
+ void about(){new AlertDialog.Builder(this).setTitle("Home Audio Player TV 1.0 Beta 1").setMessage("unofficial controller for wiim devices\n\n"+tr("Udviklet af HDUUS i samarbejde med ChatGPT","Developed by HDUUS with ChatGPT","Entwickelt von HDUUS mit ChatGPT")+"\nGPL v3+").setPositiveButton("OK",null).show();}
  @Override public void onCreate(Bundle b){super.onCreate(b);
+  television=tvMode();
   audio=(AudioManager)getSystemService(AUDIO_SERVICE);setVolumeControlStream(AudioManager.STREAM_MUSIC);
   prefs=getSharedPreferences("audio_settings",MODE_PRIVATE);appearance();country=tr("Alle lande","All countries","Alle Länder");favorites.addAll(prefs.getStringSet("favorites",Collections.emptySet()));repeat=prefs.getBoolean("repeat",false);shuffle=prefs.getBoolean("shuffle",false);recentStation=prefs.getString("recent","");
   getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);
-  tablet=getResources().getConfiguration().smallestScreenWidthDp>=600&&getResources().getConfiguration().screenWidthDp>=600;
+  tablet=television||getResources().getConfiguration().smallestScreenWidthDp>=600&&getResources().getConfiguration().screenWidthDp>=600;
   normalFlags=getWindow().getDecorView().getSystemUiVisibility();baseAccent=mint;accent(null);
-  shell=row();root=column();int edge=dp(12);root.setPadding(edge,dp(8),edge,dp(6));root.setBackgroundColor(bg);shell.addView(root,new LinearLayout.LayoutParams(0,-1,1));setContentView(shell);
-  header=row();ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.logo);header.addView(logo,new LinearLayout.LayoutParams(dp(54),dp(54)));LinearLayout brand=column();brand.addView(text("Home Audio Player",22,mint));brand.addView(text("unofficial controller for wiim devices",11,muted));header.addView(brand,new LinearLayout.LayoutParams(0,-2,1));exitButton=button("⏻ "+tr("Luk","Exit","Ende"),this::exitApp);
+  shell=row();if(television){shell.setBackgroundColor(bg);shell.setPadding(dp(24),dp(12),dp(24),dp(12));}root=column();int edge=dp(12);root.setPadding(edge,dp(8),edge,dp(6));root.setBackgroundColor(bg);shell.addView(root,new LinearLayout.LayoutParams(0,-1,1));setContentView(shell);
+  header=row();ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.logo);header.addView(logo,new LinearLayout.LayoutParams(dp(54),dp(54)));LinearLayout brand=column();brand.addView(text("Home Audio Player TV",20,mint));header.addView(brand,new LinearLayout.LayoutParams(0,-2,1));exitButton=button("⏻ "+tr("Luk","Exit","Ende"),this::exitApp);
   exitButton.setContentDescription(tr("Stop musikken og luk appen","Stop music and exit","Musik stoppen und beenden"));
   header.addView(exitButton,new LinearLayout.LayoutParams(dp(75),dp(48)));
   root.addView(header);
   if(Build.VERSION.SDK_INT>=33)installBackHandler();
-  output=text(tr("Lydudgang: Denne telefon","Output: This phone","Ausgabe: Dieses Telefon"),14,mint);output.setBackground(shape(panel,12));output.setOnClickListener(v->outputs());root.addView(output,new LinearLayout.LayoutParams(-1,dp(40)));
+  output=text(tr("Lydudgang: Dette TV","Output: This TV","Ausgabe: Dieser Fernseher"),14,mint);output.setBackground(shape(panel,12));output.setOnClickListener(v->outputs());focusRing(output);
+  if(television){
+   output.setGravity(Gravity.CENTER);output.setSingleLine(true);output.setEllipsize(android.text.TextUtils.TruncateAt.END);
+   header.addView(output,2,new LinearLayout.LayoutParams(0,dp(46),1.25f));
+  }else root.addView(output,new LinearLayout.LayoutParams(-1,dp(40)));
   scroll=new ScrollView(this);scroll.setFillViewport(true);body=column();scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
   title=text(tr("Vælg musik eller radio","Choose music or radio","Musik oder Radio wählen"),23,ink);title.setGravity(Gravity.CENTER);title.setTypeface(null,1);
   status=text(tr("Klar","Ready","Bereit"),13,mint);status.setGravity(Gravity.CENTER);
   cover=text("♫",32,mint);cover.setGravity(Gravity.CENTER);cover.setTypeface(null,1);cover.setBackground(shape(tile,24));
   artImage=new ImageView(this);artImage.setScaleType(ImageView.ScaleType.CENTER_CROP);artImage.setVisibility(View.GONE);
   wave=new SpectrumView(this);
-  volumeLabel=text(tr("Telefonens lydstyrke","Phone volume","Telefonlautstärke"),15,mint);volumeLabel.setOnClickListener(v->volumeDialog());volumeLabel.setGravity(Gravity.CENTER);volumeLabel.setBackground(shape(panel,12));updateVolume();handler.post(volumeTick);
-  mini=text("Ⅱ  "+tr("Vælg musik eller radio","Choose music or radio","Musik oder Radio wählen"),14,mint);mini.setSingleLine(true);mini.setEllipsize(android.text.TextUtils.TruncateAt.END);mini.setOnClickListener(v->home());miniRow=row();miniRow.setBackground(shape(panel,14));miniLogo=new ImageView(this);miniLogo.setVisibility(View.GONE);miniLogo.setBackground(shape(Color.WHITE,8));miniRow.addView(miniLogo,new LinearLayout.LayoutParams(dp(42),dp(42)));miniInfo=column();miniInfo.addView(mini,new LinearLayout.LayoutParams(-1,dp(32)));
+  volumeLabel=text(tr("TV-lydstyrke","TV volume","TV-Lautstärke"),15,mint);focusRing(volumeLabel);volumeLabel.setOnClickListener(v->volumeDialog());volumeLabel.setGravity(Gravity.CENTER);volumeLabel.setBackground(shape(panel,12));updateVolume();handler.post(volumeTick);
+  mini=text("Ⅱ  "+tr("Vælg musik eller radio","Choose music or radio","Musik oder Radio wählen"),14,mint);mini.setSingleLine(true);mini.setEllipsize(android.text.TextUtils.TruncateAt.END);focusRing(mini);mini.setOnClickListener(v->home());miniRow=row();miniRow.setBackground(shape(panel,14));miniLogo=new ImageView(this);miniLogo.setVisibility(View.GONE);miniLogo.setBackground(shape(Color.WHITE,8));miniRow.addView(miniLogo,new LinearLayout.LayoutParams(dp(42),dp(42)));miniInfo=column();miniInfo.addView(mini,new LinearLayout.LayoutParams(-1,dp(32)));
   miniRow.addView(miniInfo,new LinearLayout.LayoutParams(0,-2,1));
   miniVolume=button("",this::volumeDialog);updateVolume();
   miniRow.addView(miniVolume,new LinearLayout.LayoutParams(dp(52),dp(44)));
@@ -138,9 +213,10 @@ default:return 0;}}
   miniRow.addView(button("▶│",()->step(1)),new LinearLayout.LayoutParams(dp(38),dp(44)));
   root.addView(miniRow);
   navigation();accent(null);
-  query=new EditText(this);query.setSingleLine();query.setHint(tr("Søg radio","Search radio","Sender suchen"));query.setTextColor(ink);query.setHintTextColor(muted);list=column();
+  query=new EditText(this);focusRing(query);query.setSingleLine();query.setHint(tr("Søg radio","Search radio","Sender suchen"));query.setTextColor(ink);query.setHintTextColor(muted);list=column();
   try(BufferedReader r=new BufferedReader(new InputStreamReader(getAssets().open("radio.txt"),"UTF-8"))){String line;while((line=r.readLine())!=null){String[] a=line.split("\\|",2);if(a.length==2)stations.add(a);}}catch(Exception e){report(e.toString());}
   directory.load();
+  if(television)nav.getChildAt(1).requestFocus();
   query.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){}public void onTextChanged(CharSequence s,int a,int b,int c){showRadio();}public void afterTextChanged(android.text.Editable e){}});
   if(b!=null){
    if(b.getBoolean("full"))immersive(true);
@@ -203,6 +279,7 @@ default:return 0;}}
   // Only reconnect after a fresh probe, never from a cached IP alone.
  }
  void checkUpdates(boolean manual){
+  if(television)return;
   long now=System.currentTimeMillis();
   if(!manual&&now-prefs.getLong("checked",0)<86400000L)return;
   String repo="Fupper19/WiiM-Play-Home";
@@ -349,7 +426,17 @@ default:return 0;}}
  void timeline(LinearLayout deck){
   songLine=text("",16,mint);songLine.setGravity(Gravity.CENTER);deck.addView(songLine);
   qualityLine=text("",13,muted);qualityLine.setGravity(Gravity.CENTER);deck.addView(qualityLine);
-  seek=new SeekBar(this);seek.setMax(1000);deck.addView(seek);
+  seek=new SeekBar(this);seek.setMax(1000);focusRing(seek);
+  if(television)seek.setOnKeyListener((v,k,e)->{
+   if(k!=KeyEvent.KEYCODE_DPAD_LEFT&&k!=KeyEvent.KEYCODE_DPAD_RIGHT)return false;
+   if(e.getAction()==KeyEvent.ACTION_DOWN){
+    long target=Math.max(0,Math.min(duration,position+(k==KeyEvent.KEYCODE_DPAD_LEFT?-10000:10000)));
+    if(!ip.isEmpty())send("setPlayerCmd:seek:"+target/1000);
+    else if(playback!=null&&playback.ready&&playback.player!=null)playback.player.seekTo((int)target);
+    position=target;
+   }
+   return true;
+  });deck.addView(seek);
   timeLine=text("",13,muted);timeLine.setGravity(Gravity.CENTER);deck.addView(timeLine);
   seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
    public void onStartTrackingTouch(SeekBar s){dragging=true;}
@@ -451,7 +538,7 @@ default:return 0;}}
  void timer(){
   int[] times={0,15,30,45,60,90};
   String[] labels={tr("Slå fra","Off","Aus"),"15 min","30 min","45 min","60 min","90 min"};
-  new AlertDialog.Builder(this).setTitle("Sleep timer · "+(ip.isEmpty()?tr("Telefon","Phone","Telefon"):device(ip))).setItems(labels,(d,w)->{
+  new AlertDialog.Builder(this).setTitle("Sleep timer · "+(ip.isEmpty()?tr("TV","TV","TV"):device(ip))).setItems(labels,(d,w)->{
    int min=times[w];String a=ip;
    if(a.isEmpty()||Renderer.other(a)){
     if(playback!=null){playback.sleep(min);refreshTools();}
@@ -608,8 +695,8 @@ default:return 0;}}
   updateVolume();
   bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
    public void onStartTrackingTouch(SeekBar b){}
-   public void onProgressChanged(SeekBar b,int v,boolean user){if(user&&local)audio.setStreamVolume(3,v,0);}
-   public void onStopTrackingTouch(SeekBar b){if(!local&&dest.equals(ip)){remoteVolume=b.getProgress();send("setPlayerCmd:vol:"+remoteVolume);}}
+   public void onProgressChanged(SeekBar b,int v,boolean user){if(user&&local)audio.setStreamVolume(3,v,0);else if(user&&television&&!local&&dest.equals(ip)){remoteVolume=v;send("setPlayerCmd:vol:"+v);}}
+   public void onStopTrackingTouch(SeekBar b){if(!television&&!local&&dest.equals(ip)){remoteVolume=b.getProgress();send("setPlayerCmd:vol:"+remoteVolume);}}
   });
   new AlertDialog.Builder(this).setTitle(local?tr("Medielyd","Media volume","Medienlautstärke"):device(ip)).setView(bar)
    .setNeutralButton(tr("Lyd til/fra","Mute / unmute","Stumm / Ton"),(d,w)->{
@@ -624,15 +711,15 @@ default:return 0;}}
   String[] icons={"⌂","◉","♫","⚙"};
   Runnable[] actions={this::home,this::radio,this::music,this::settings};
   for(int i=0;i<4;i++){
-   Button item=button(icons[i]+(tablet?"   ":"\n")+labels[i],actions[i]);
+   int section=i;Button item=button(icons[i]+(tablet?"   ":"\n")+labels[i],television?()->openSection(section):actions[i]);
    if(tablet){
-    item.setTextSize(15);item.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);item.setPadding(dp(14),0,0,0);
+    item.setTextSize(television?17:15);item.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);item.setPadding(dp(14),0,0,0);
     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(56));lp.setMargins(0,dp(4),0,dp(4));nav.addView(item,lp);
    }else weighted(nav,item);
   }
   if(tablet){
    nav.setPadding(dp(8),dp(26),dp(8),dp(12));nav.setBackgroundColor(bg);
-   shell.addView(nav,0,new LinearLayout.LayoutParams(dp(145),-1));
+   shell.addView(nav,0,new LinearLayout.LayoutParams(dp(television?164:145),-1));
   }else root.addView(nav);
  }
  void highlight(){
@@ -648,14 +735,18 @@ default:return 0;}}
   header.setVisibility(visibility);output.setVisibility(visibility);miniRow.setVisibility(visibility);nav.setVisibility(visibility);
   getWindow().getDecorView().setSystemUiVisibility(full?normalFlags|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION:normalFlags);
  }
- void expand(){immersive(!full);home();}
+ void expand(){immersive(!full);home();if(television)playButton.requestFocus();}
  Button exitButton;
  boolean exiting;
  @android.annotation.TargetApi(33)
  void installBackHandler(){
   getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::onBackPressed);
  }
- @Override public void onBackPressed(){if(full)expand();else exitApp();}
+ @Override public void onBackPressed(){if(full)expand();
+  else if(television&&!page.equals("home")){
+   int previous=Arrays.asList("home","radio","music","settings").indexOf(page);
+   home();nav.getChildAt(Math.max(0,previous)).requestFocus();
+  }else exitApp();}
  void exitApp(){
   if(exiting)return;
   exiting=true;disposed=true;cast.attempt++;pendingAudio=null;
@@ -687,7 +778,7 @@ default:return 0;}}
    });
    swatch.setTextColor(i==0?mint:readable(accents[i]));weighted(line,swatch);
   }
-  String[] modes={tr("Animation","Animation","Animation"),tr("Følg telefonens lyd","Follow phone audio","Telefon-Audio folgen"),tr("Fra","Off","Aus")};
+  String[] modes={tr("Animation","Animation","Animation"),tr("Følg TV’ets lyd","Follow TV audio","TV-Audio folgen"),tr("Fra","Off","Aus")};
   body.addView(button(tr("Lydspektrum","Spectrum","Spektrum")+" · "+modes[prefs.getInt("spectrum",0)],()->
    new AlertDialog.Builder(this).setTitle(tr("Lydspektrum","Spectrum","Spektrum")).setItems(modes,(d,i)->{
     if(i==1&&checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=0){
@@ -697,7 +788,7 @@ default:return 0;}}
     }else{prefs.edit().putInt("spectrum",i).apply();settings();}
    }).show()));
  }
- void reset(String p){if(full&&!p.equals("home"))immersive(false);page=p;highlight();body.removeAllViews();scroll.scrollTo(0,0);
+ void reset(String p){if(full&&!p.equals("home"))immersive(false);page=p;if(television)miniRow.setVisibility(full||p.equals("home")?View.GONE:View.VISIBLE);highlight();body.removeAllViews();scroll.scrollTo(0,0);
   if(!p.equals("home")){
    wave.setVisibility(prefs.getInt("spectrum",0)==2?View.GONE:View.VISIBLE);
    attach(miniInfo,wave,new LinearLayout.LayoutParams(-1,dp(22)));
@@ -712,17 +803,18 @@ default:return 0;}}
   LinearLayout options=row();
   speakerButton=button("",()->{if(Renderer.other(ip))volumeDialog();else speakers.open(ip);});weighted(options,speakerButton);updateOutput();
   eqButton=button(eqLabel(),this::profiles);weighted(options,eqButton);
-  if(!full)body.addView(options);
+  if(!full){if(television)top.addView(options,1,new LinearLayout.LayoutParams(dp(202),-2));else body.addView(options);}
   android.content.res.Configuration config=getResources().getConfiguration();
   int available=config.screenWidthDp-24-(tablet&&!full?145:0);
   boolean side=available>=590||available>=500&&config.screenHeightDp<480;
   int size=dp(VisualMath.cover(available,config.screenHeightDp,side,full));
+  if(television)size=dp(Math.max(180,Math.min((config.screenWidthDp-(full?72:236))*44/100,config.screenHeightDp-(full?118:190))));
   FrameLayout artwork=new FrameLayout(this);
   for(View view:new View[]{cover,artImage}){
    if(view.getParent()!=null)((ViewGroup)view.getParent()).removeView(view);
    artwork.addView(view,new FrameLayout.LayoutParams(-1,-1));
   }
-  artwork.setOnClickListener(v->expand());artwork.setContentDescription(toggle.getContentDescription());
+  focusRing(artwork);artwork.setOnClickListener(v->expand());artwork.setContentDescription(toggle.getContentDescription());
   artwork.setBackground(shape(panel,24));artwork.setClipToOutline(true);artwork.setElevation(dp(5));
   LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(size,size);ap.gravity=Gravity.CENTER;
   ap.setMargins(0,dp(9),0,dp(9));
@@ -742,6 +834,10 @@ default:return 0;}}
   playButton=button("▶ / Ⅱ",this::toggle);playButton.setBackground(shape(mint,24));playButton.setTextColor(bg);
   weighted(controls,playButton);weighted(controls,button("■",this::stop));weighted(controls,button("▶│",()->step(1)));
   deck.addView(controls);attach(deck,volumeLabel,new LinearLayout.LayoutParams(-1,dp(48)));
+  if(television){
+   status.setMaxLines(1);qualityLine.setMaxLines(1);songLine.setMaxLines(2);
+   if(full||!current.isEmpty())playButton.requestFocus();
+  }
   if(full){refreshTools();return;}
   homeTools();
   for(String[] s:stations)if(s[0].equals(recentStation)){
@@ -763,13 +859,13 @@ default:return 0;}}
    remove.setContentDescription(tr("Fjern ","Remove ","Entfernen ")+s[0]);
    line.addView(remove,new LinearLayout.LayoutParams(dp(40),dp(44)));
   }
-  Button heart=button(favorites.contains(s[0])?"♥":"♡",()->{if(!favorites.add(s[0]))favorites.remove(s[0]);prefs.edit().putStringSet("favorites",new HashSet<>(favorites)).apply();showRadio();});heart.setContentDescription(tr("Favorit: ","Favorite: ","Favorit: ")+s[0]);line.addView(heart,new LinearLayout.LayoutParams(dp(42),dp(44)));line.addView(text("▶",20,mint));line.setPadding(dp(8),dp(6),dp(8),dp(6));line.setOnClickListener(v->{playRadio(s);});LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(4),0,dp(4));list.addView(line,lp);}}
+  Button heart=button(favorites.contains(s[0])?"♥":"♡",()->{if(!favorites.add(s[0]))favorites.remove(s[0]);prefs.edit().putStringSet("favorites",new HashSet<>(favorites)).apply();showRadio();});heart.setContentDescription(tr("Favorit: ","Favorite: ","Favorit: ")+s[0]);line.addView(heart,new LinearLayout.LayoutParams(dp(42),dp(44)));line.addView(text("▶",20,mint));line.setPadding(dp(8),dp(6),dp(8),dp(6));focusRing(line);line.setContentDescription(s[0]);line.setOnClickListener(v->{playRadio(s);});LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(4),0,dp(4));list.addView(line,lp);}}
  void music(){reset("music");
  body.addView(button(tr("DLNA  ·  Find musikserver","DLNA  ·  Find music server","DLNA  ·  Musikserver suchen"),()->dlna.show(null,null,null)));
  body.addView(button(tr("Gentag ét nummer","Repeat one","Titel wiederholen")+(prefs.getBoolean("one",false)?"  ✓":""),()->{
   boolean one=!prefs.getBoolean("one",false);prefs.edit().putBoolean("one",one).apply();if(playback!=null)playback.repeatOne=one;music();
  }));
- body.addView(text(tr("Musik på telefon","Music on phone","Musik auf dem Telefon"),26,ink));body.addView(text(tr("Vælg lydudgang ovenfor. Brug samme Wi-Fi som afspilleren.","Select output above. Use the same Wi-Fi as the player.","Ausgabe oben wählen. Dasselbe WLAN wie der Player verwenden."),14,muted));body.addView(button(libraryTitle()+"  ·  "+library.size(),()->readLibrary(true)));body.addView(button(tr("＋  Tilføj musikfiler","＋  Add music files","＋  Musikdateien hinzufügen"),this::pick));LinearLayout opts=row();weighted(opts,button(repeat?tr("Gentag: Til","Repeat: On","Wiederholen: An"):tr("Gentag: Fra","Repeat: Off","Wiederholen: Aus"),()->{repeat=!repeat;if(playback!=null)playback.repeat=repeat;prefs.edit().putBoolean("repeat",repeat).apply();music();}));weighted(opts,button(shuffle?tr("Bland: Til","Shuffle: On","Zufall: An"):tr("Bland: Fra","Shuffle: Off","Zufall: Aus"),()->{shuffle=!shuffle;if(playback!=null)playback.shuffle=shuffle;prefs.edit().putBoolean("shuffle",shuffle).apply();music();}));body.addView(opts);body.addView(button(tr("Gem musikliste","Save playlist","Wiedergabeliste speichern"),this::savePlaylist));body.addView(button(tr("Åbn musikliste","Open playlist","Wiedergabeliste öffnen"),this::loadPlaylist));queueView();attach(body,status,new LinearLayout.LayoutParams(-1,-2));}
+ body.addView(text(tr("Musik på TV’et","Music on TV","Musik auf dem Fernseher"),26,ink));body.addView(text(tr("Vælg lydudgang ovenfor. Brug samme Wi-Fi som afspilleren.","Select output above. Use the same Wi-Fi as the player.","Ausgabe oben wählen. Dasselbe WLAN wie der Player verwenden."),14,muted));body.addView(button(libraryTitle()+"  ·  "+library.size(),()->readLibrary(true)));body.addView(button(tr("＋  Tilføj musikfiler","＋  Add music files","＋  Musikdateien hinzufügen"),this::pick));LinearLayout opts=row();weighted(opts,button(repeat?tr("Gentag: Til","Repeat: On","Wiederholen: An"):tr("Gentag: Fra","Repeat: Off","Wiederholen: Aus"),()->{repeat=!repeat;if(playback!=null)playback.repeat=repeat;prefs.edit().putBoolean("repeat",repeat).apply();music();}));weighted(opts,button(shuffle?tr("Bland: Til","Shuffle: On","Zufall: An"):tr("Bland: Fra","Shuffle: Off","Zufall: Aus"),()->{shuffle=!shuffle;if(playback!=null)playback.shuffle=shuffle;prefs.edit().putBoolean("shuffle",shuffle).apply();music();}));body.addView(opts);body.addView(button(tr("Gem musikliste","Save playlist","Wiedergabeliste speichern"),this::savePlaylist));body.addView(button(tr("Åbn musikliste","Open playlist","Wiedergabeliste öffnen"),this::loadPlaylist));queueView();attach(body,status,new LinearLayout.LayoutParams(-1,-2));}
  final Map<String,String> names=new ConcurrentHashMap<>(), ids=new ConcurrentHashMap<>();
  final ExecutorService scanner=Executors.newSingleThreadExecutor();
  boolean scanning;
@@ -803,7 +899,7 @@ default:return 0;}}
   if(outputDialog==null||!outputDialog.isShowing())return;
   outputAddresses.clear();outputAddresses.addAll(devices);
   List<String> choices=new ArrayList<>(Arrays.asList(
-    tr("Denne telefon","This phone","Dieses Telefon"),
+    tr("Dette TV","This TV","Dieser Fernseher"),
     scanning?tr("Søger på netværket…","Scanning network…","Netzwerk durchsuchen…"):tr("Find enheder · DLNA / Cast / WiiM","Find devices · DLNA / Cast / WiiM","Geräte suchen · DLNA / Cast / WiiM"),
     "WiiM · IP",
     tr("WiiM · Multirum","WiiM · Multiroom","WiiM · Multiroom")));
@@ -953,7 +1049,7 @@ default:return 0;}}
     ui(()->{
      scanning=false;
      int total=devices.size()+renderers.size()+cast.routes.size();
-     if(ip.isEmpty())output.setText(tr("Denne telefon","This phone","Dieses Telefon")+"  ·  "+tr("Netværk","Network","Netzwerk")+" "+total+"  ▾");
+     if(ip.isEmpty())output.setText(tr("Dette TV","This TV","Dieser Fernseher")+"  ·  "+tr("Netværk","Network","Netzwerk")+" "+total+"  ▾");
      if(total==0){
       searchHint=tr("Ingen afspillere fundet. Tjek Wi-Fi.","No players found. Check Wi-Fi.","Keine Geräte. WLAN prüfen.");
      }else searchHint="";
@@ -1025,7 +1121,7 @@ default:return 0;}}
  }));
  body.addView(text(tr("Kunstner og titel bruges til covers hos Apple og MusicBrainz.","Artist and title are used to find covers on Apple and MusicBrainz.","Interpret und Titel für Cover bei Apple und MusicBrainz."),12,muted));
  body.addView(button(tr("WiiM · Højttaler og lyd","WiiM · Speaker and sound","WiiM · Lautsprecher und Klang"),()->{if(Renderer.other(ip))volumeDialog();else speakers.open(ip);}));
- body.addView(button(tr("Multirum","Multiroom","Multiroom"),this::rooms));body.addView(button(tr("Vælg lydudgang","Choose output","Audioausgabe wählen"),this::outputs));body.addView(button(tr("Find afspillere","Find players","Geräte suchen"),this::discover));body.addView(button(tr("IP-adresse","IP address","IP-Adresse"),this::manual));body.addView(button(tr("Søg efter opdateringer","Check for updates","Nach Updates suchen"),()->checkUpdates(true)));body.addView(button("Equalizer",this::profiles));body.addView(button(tr("Om Home Audio Player","About Home Audio Player","Über Home Audio Player"),this::about));attach(body,status,new LinearLayout.LayoutParams(-1,-2));body.addView(text(tr("Udviklet af HDUUS i samarbejde med ChatGPT","Developed by HDUUS with ChatGPT","Entwickelt von HDUUS mit ChatGPT"),13,muted));}
+ body.addView(button(tr("Multirum","Multiroom","Multiroom"),this::rooms));body.addView(button(tr("Vælg lydudgang","Choose output","Audioausgabe wählen"),this::outputs));body.addView(button(tr("Find afspillere","Find players","Geräte suchen"),this::discover));body.addView(button(tr("IP-adresse","IP address","IP-Adresse"),this::manual));if(!television)body.addView(button(tr("Søg efter opdateringer","Check for updates","Nach Updates suchen"),()->checkUpdates(true)));body.addView(button("Equalizer",this::profiles));body.addView(button(tr("Om Home Audio Player","About Home Audio Player","Über Home Audio Player"),this::about));attach(body,status,new LinearLayout.LayoutParams(-1,-2));body.addView(text(tr("Udviklet af HDUUS i samarbejde med ChatGPT","Developed by HDUUS with ChatGPT","Entwickelt von HDUUS mit ChatGPT"),13,muted));}
  final Runnable poll=new Runnable(){public void run(){if(disposed)return;retryConnection();if(!ip.isEmpty()&&!remotePoll){remotePoll=true;String a=ip;worker.execute(()->{try{JSONObject j=new JSONObject(request(a,schemes.getOrDefault(a,"https"),"getPlayerStatus"));String s=j.optString("status","").toLowerCase(Locale.ROOT);ui(()->{if(ip.equals(a)){failures=0;source=Renderer.other(a)?outputType():Speaker.source(j.optString("mode"));
  if("stop".equals(s)||"0".equals(j.optString("mode")))source=tr("Inaktiv","Idle","Inaktiv");
  else if(source.isEmpty())source=tr("Ukendt kilde","Unknown source","Unbekannte Quelle");
@@ -1034,7 +1130,7 @@ default:return 0;}}
   source="";failures=0;rememberOutput(addr);remoteSong="";extraSong="";wiimQuality="";nextMeta=0;duration=position=0;
   ip=addr;if(eqButton!=null)eqButton.setText(eqLabel());remoteVolume=-1;wiimMuted=false;
   lastPhoneVolume=phoneVolume();updateVolume();
-  output.setText(addr.isEmpty()?tr("Lydudgang: Denne telefon","Output: This phone","Ausgabe: Dieses Telefon"):tr("Lydudgang: WiiM ","Output: WiiM ","Ausgabe: WiiM ")+addr);
+  output.setText(addr.isEmpty()?tr("Lydudgang: Dette TV","Output: This TV","Ausgabe: Dieser Fernseher"):tr("Lydudgang: WiiM ","Output: WiiM ","Ausgabe: WiiM ")+addr);
   updateOutput();
  }
  void select(String addr){
@@ -1143,7 +1239,7 @@ default:return 0;}}
   if("OK".equalsIgnoreCase(result))return true;
   try{return "OK".equalsIgnoreCase(new JSONObject(result).optString("status"));}catch(Exception e){return false;}
  }
- void equalizer(){if(!ip.isEmpty()){report(tr("Equalizer gælder telefonens afspilning.","Equalizer applies to phone playback.","Equalizer nur für das Telefon."));return;}if(playback==null||playback.eq==null){report(tr("Start musik på telefonen først. Equalizer afhænger af telefonens lydsystem.","Play music on the phone first. Equalizer support depends on your phone.","Zuerst Musik auf dem Telefon abspielen. Equalizer je nach Gerät verfügbar."));return;}android.media.audiofx.Equalizer eq=playback.eq;LinearLayout layout=column();layout.setPadding(dp(16),dp(8),dp(16),dp(8));Switch enabled=new Switch(this);enabled.setText("Equalizer");enabled.setChecked(eq.getEnabled());layout.addView(enabled);enabled.setOnCheckedChangeListener((v,on)->{try{eq.setEnabled(on);prefs.edit().putBoolean("eq_enabled",on).apply();}catch(Exception ignored){}});SharedPreferences.Editor manual=prefs.edit().putInt("curve",1);
+ void equalizer(){if(!ip.isEmpty()){report(tr("Equalizer gælder TV’ets afspilning.","Equalizer applies to phone playback.","Equalizer nur für das Telefon."));return;}if(playback==null||playback.eq==null){report(tr("Start musik på TV’et først. Equalizer afhænger af TV’ets lydsystem.","Play music on the phone first. Equalizer support depends on your phone.","Zuerst Musik auf dem Fernseher abspielen. Equalizer je nach Gerät verfügbar."));return;}android.media.audiofx.Equalizer eq=playback.eq;LinearLayout layout=column();layout.setPadding(dp(16),dp(8),dp(16),dp(8));Switch enabled=new Switch(this);enabled.setText("Equalizer");enabled.setChecked(eq.getEnabled());layout.addView(enabled);enabled.setOnCheckedChangeListener((v,on)->{try{eq.setEnabled(on);prefs.edit().putBoolean("eq_enabled",on).apply();}catch(Exception ignored){}});SharedPreferences.Editor manual=prefs.edit().putInt("curve",1);
  for(short i=0;i<eq.getNumberOfBands();i++)manual.putInt("eq"+i,eq.getBandLevel(i));
  manual.apply();
  short[] range=eq.getBandLevelRange();for(short i=0;i<eq.getNumberOfBands();i++){final short band=i;TextView label=text((eq.getCenterFreq(i)/1000)+" Hz",14,ink);layout.addView(label);SeekBar slider=new SeekBar(this);slider.setMax(range[1]-range[0]);slider.setProgress(eq.getBandLevel(i)-range[0]);layout.addView(slider);slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}public void onProgressChanged(SeekBar s,int p,boolean user){if(user)try{short level=(short)(p+range[0]);eq.setBandLevel(band,level);prefs.edit().putInt("curve",1).putInt("eq"+band,level).apply();}catch(Exception ignored){}}});}ScrollView sc=new ScrollView(this);sc.addView(layout);new AlertDialog.Builder(this).setTitle("Equalizer").setView(sc).setPositiveButton(tr("Luk","Close","Schließen"),null).show();}
@@ -1151,7 +1247,7 @@ default:return 0;}}
  String outputType(){return ip.startsWith("dlna:")?"DLNA":ip.startsWith("cast:")?"Cast":"WiiM";}
  void updateVolume(){
   if(miniVolume!=null)miniVolume.setText(ip.isEmpty()?(audio.isStreamMute(3)?"🔇":phoneVolume()+"%"):(wiimMuted?"🔇":remoteVolume<0?"♪":remoteVolume+"%"));
-  if(level!=null&&!level.isPressed())level.setProgress(ip.isEmpty()?audio.getStreamVolume(3):Math.max(0,remoteVolume));if(volumeLabel!=null)volumeLabel.setText(tr("Telefonens lydstyrke: ","Phone volume: ","Telefonlautstärke: ")+phoneVolume()+" %"+(ip.isEmpty()?"":remoteVolume>=0?"  ·  "+outputType()+": "+remoteVolume+" %"+(wiimMuted?" 🔇":""):"  ·  "+outputType()));}
+  if(level!=null&&!level.isPressed())level.setProgress(ip.isEmpty()?audio.getStreamVolume(3):Math.max(0,remoteVolume));if(volumeLabel!=null)volumeLabel.setText(tr("TV-lydstyrke: ","TV volume: ","TV-Lautstärke: ")+phoneVolume()+" %"+(ip.isEmpty()?"":remoteVolume>=0?"  ·  "+outputType()+": "+remoteVolume+" %"+(wiimMuted?" 🔇":""):"  ·  "+outputType()));}
  final Runnable volumeTick=new Runnable(){public void run(){if(disposed)return;int v=phoneVolume();lastPhoneVolume=v;updateVolume();refreshTools();handler.postDelayed(this,450);}};
  String stationCountry(String n){if(directory.custom(n))return directory.region(n);if(n.startsWith("SR "))return tr("Sverige","Sweden","Schweden");if(n.startsWith("NRK"))return tr("Norge","Norway","Norwegen");if(n.startsWith("WDR")||n.equals("1LIVE")||n.equals("COSMO")||n.equals("Deutschlandfunk"))return tr("Tyskland","Germany","Deutschland");if(n.equals("Radio Caroline"))return tr("Storbritannien","United Kingdom","Großbritannien");if(n.startsWith("France")||n.equals("franceinfo")||n.equals("FIP")||n.startsWith("Mouv"))return tr("Frankrig","France","Frankreich");if(n.startsWith("NPO"))return tr("Nederlandene","Netherlands","Niederlande");if(n.startsWith("Radio Swiss"))return tr("Schweiz","Switzerland","Schweiz");if(n.startsWith("SomaFM"))return "USA";return tr("Danmark","Denmark","Dänemark");}
  void chooseCountry(){String[] a={tr("Alle lande","All countries","Alle Länder"),tr("Danmark","Denmark","Dänemark"),tr("Sverige","Sweden","Schweden"),tr("Norge","Norway","Norwegen"),tr("Tyskland","Germany","Deutschland"),tr("Storbritannien","United Kingdom","Großbritannien"),tr("Frankrig","France","Frankreich"),tr("Nederlandene","Netherlands","Niederlande"),tr("Schweiz","Switzerland","Schweiz"),"USA"};LinkedHashSet<String> countries=new LinkedHashSet<>(Arrays.asList(a));

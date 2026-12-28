@@ -14,6 +14,7 @@ import static org.junit.Assert.*;
 @Config(sdk=34)
 public class DesignTest {
  public static class Screen extends MainActivity {
+  @Override boolean tvMode(){return false;}
   @Override String request(String address,String scheme,String command)throws Exception{
    if(!scheme.equals("https4443")||!command.equals("getStatus"))throw new java.io.IOException();
    return "{\"project\":\"WiiM_Mini\",\"uuid\":\"mini-123\",\"DeviceName\":\"Stue\"}";
@@ -108,6 +109,33 @@ public class DesignTest {
     service.drain();assertTrue(a.exiting);assertFalse(service.playing);assertNull(service.player);
     assertTrue(service.sent.isEmpty());
    }finally{c.destroy();}
+  }
+ }
+ public static class Television extends Screen {
+  @Override boolean tvMode(){return true;}
+  int steps,stops,toggles;
+  @Override void step(int n){steps+=n;}
+  @Override void stop(){stops++;}
+  @Override void toggle(){toggles++;}
+ }
+ @Test @Config(qualifiers="sw540dp-w960dp-h540dp-land-television-notouch")
+ public void livingRoom(){
+  try(org.robolectric.android.controller.ActivityController<Television> ctrl=Robolectric.buildActivity(Television.class).setup()){
+   Television a=ctrl.get();
+   assertTrue(a.tablet);assertTrue(a.output.isFocusable());assertTrue(a.volumeLabel.isFocusable());
+   assertEquals(LinearLayout.VERTICAL,a.nav.getOrientation());
+   a.nav.getChildAt(1).performClick();
+   assertEquals("radio",a.page);assertTrue(a.list.getChildAt(0).isFocusable());
+   assertNotNull(a.list.getChildAt(0).getForeground());
+   a.onBackPressed();assertEquals("home",a.page);assertFalse(a.exiting);
+   a.expand();assertTrue(a.full);assertEquals(View.GONE,a.nav.getVisibility());
+   a.onBackPressed();assertFalse(a.full);assertFalse(a.exiting);
+   for(int key:new int[]{android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,android.view.KeyEvent.KEYCODE_MEDIA_NEXT,android.view.KeyEvent.KEYCODE_MEDIA_STOP}){
+    for(int action:new int[]{0,1})assertTrue(a.dispatchKeyEvent(new android.view.KeyEvent(action,key)));
+   }
+   assertEquals(1,a.steps);assertEquals(1,a.stops);assertEquals(1,a.toggles);
+   a.nav.getChildAt(2).performClick();assertEquals("music",a.page);
+   a.onBackPressed();assertEquals("home",a.page);
   }
  }
 }

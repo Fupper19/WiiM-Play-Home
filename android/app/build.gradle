@@ -3,11 +3,11 @@ android {
  namespace 'dk.hduus.homeaudio'
  compileSdk 35
  defaultConfig {
-  applicationId 'dk.hduus.homeaudio.beta1412'
+  applicationId 'dk.hduus.homeaudio.tv.beta1'
   minSdk 26
   targetSdk 34
-  versionCode 18
-  versionName '1.4.1-beta2'
+  versionCode 1
+  versionName '1.0-beta1'
  }
  compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }
@@ -23,3 +23,29 @@ tasks.withType(Test).configureEach {
  testLogging { events 'failed'; exceptionFormat 'full' }
 }
 dependencies { implementation 'com.google.android.gms:play-services-cast-framework:22.0.0' }
+
+// Generate a 320 x 180 launcher banner for the TV application.
+def tvResources = layout.buildDirectory.dir('generated/tvResources')
+android.sourceSets.main.res.srcDir(tvResources)
+def banner = tasks.register('generateTvBanner') {
+ outputs.dir(tvResources)
+ doLast {
+  def output = tvResources.get().file("drawable-xhdpi/tv_banner.png").asFile
+  output.parentFile.mkdirs()
+  def image = new java.awt.image.BufferedImage(320,180,java.awt.image.BufferedImage.TYPE_INT_RGB)
+  def g = image.createGraphics()
+  g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING,java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+  g.setPaint(new java.awt.GradientPaint(0f,0f,new java.awt.Color(8,19,29),320f,180f,new java.awt.Color(12,65,66)))
+  g.fillRect(0,0,320,180)
+  g.setColor(new java.awt.Color(85,230,198))
+  [26,54,86,40,68,34].eachWithIndex { h,i -> g.fillRoundRect(23+13*i,90-(h.intdiv(2)),8,h,8,8) }
+  g.setFont(new java.awt.Font("SansSerif",1,26))
+  g.setColor(java.awt.Color.WHITE)
+  g.drawString("Home Audio",119,80)
+  g.setColor(new java.awt.Color(85,230,198))
+  g.drawString("Player TV",119,115)
+  g.dispose()
+  javax.imageio.ImageIO.write(image,"png",output)
+ }
+}
+tasks.named("preBuild").configure { dependsOn banner }

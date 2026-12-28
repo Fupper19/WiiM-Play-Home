@@ -3,11 +3,11 @@ android {
  namespace 'dk.hduus.homeaudio'
  compileSdk 35
  defaultConfig {
-  applicationId 'dk.hduus.homeaudio.beta142'
+  applicationId 'dk.hduus.homeaudio.beta143'
   minSdk 26
   targetSdk 34
-  versionCode 14
-  versionName '1.4-beta2'
+  versionCode 15
+  versionName '1.4-beta3'
  }
  compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }
@@ -22,3 +22,4 @@ tasks.withType(Test).configureEach {
  systemProperty 'robolectric.dependency.repo.url', System.getenv('ROBOLECTRIC_REPO') ?: 'https://repo.maven.apache.org/maven2'
  testLogging { events 'failed'; exceptionFormat 'full' }
 }
+dependencies { implementation 'com.google.android.gms:play-services-cast-framework:22.0.0' }

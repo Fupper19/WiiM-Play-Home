@@ -78,7 +78,7 @@ final class TrackServer implements Closeable {
    }catch(NumberFormatException e){reply(out,"416 Range Not Satisfiable\r\nContent-Range: bytes */"+size);return;}
   }
   long left=size<0?Long.MAX_VALUE:end-start+1;
-  String response=(partial?"206 Partial Content":"200 OK")+"\r\nContent-Type: "+mime;
+  String response=(partial?"206 Partial Content":"200 OK")+"\r\nContent-Type: "+mime+"\r\nAccess-Control-Allow-Origin: *\r\ntransferMode.dlna.org: Streaming\r\ncontentFeatures.dlna.org: DLNA.ORG_OP=01;DLNA.ORG_CI=0";
   if(size>=0)response+="\r\nAccept-Ranges: bytes\r\nContent-Length: "+left;
   if(partial)response+="\r\nContent-Range: bytes "+start+"-"+end+"/"+size;
   if(req[0].equals("HEAD")){reply(out,response);return;}

@@ -83,7 +83,7 @@ public class PlaybackService extends Service {
   main.postDelayed(()->{if(transferring&&transferId==id)transferFailed(id);},20000);
  }
  TrackServer share(String host,Uri track,String label)throws Exception{
-  java.net.InetAddress peer=java.net.InetAddress.getByName(host),local;
+  java.net.InetAddress peer=java.net.InetAddress.getByName(Renderer.address(host)),local;
   try(java.net.DatagramSocket route=new java.net.DatagramSocket()){
    route.connect(peer,80);local=route.getLocalAddress();
   }
@@ -118,6 +118,7 @@ public class PlaybackService extends Service {
     if(!networkTrack(track))server=share(host,track,label);
     else if(!live&&!Room.privateIp(track.getHost()))throw new java.io.IOException();
     if(id!=transferId){discard(host,scheme,server,false);return;}
+    if(Renderer.known.containsKey(host))Renderer.known.get(host).live=live;
     requireOK(host,scheme,"setPlayerCmd:play:"+(server==null?track.toString():server.url()));
     started=true;
     boolean active=false;
@@ -137,7 +138,7 @@ public class PlaybackService extends Service {
      }
      transferring=false;releasePlayer();audio.abandonAudioFocusRequest(focus);
      destination=host;protocol=scheme;stream=opened;lastAt=pos;lastDuration=total;
-     stopped=0;pausedByUser=false;ready=playing=true;status="WiiM · "+host;
+     stopped=0;pausedByUser=false;ready=playing=true;status=Renderer.other(host)?Renderer.label(host):"WiiM · "+host;
      publish();watchTrack(++generation,host,scheme,0,true);
     });
    }catch(Exception e){
@@ -171,7 +172,7 @@ public class PlaybackService extends Service {
    boolean ok=false;
    for(int i=0;i<2&&!ok;i++)try{requireOK(host,scheme,"setPlayerCmd:stop");ok=true;}catch(Exception ignored){}
    if(previous!=null)previous.close();
-   if(!ok)main.post(()->android.widget.Toast.makeText(this,tr("Kontrollér om WiiM er stoppet","Check if WiiM stopped","WiiM-Wiedergabe prüfen"),1).show());
+   if(!ok)main.post(()->android.widget.Toast.makeText(this,tr("Kontrollér om afspilleren er stoppet","Check if player stopped","Wiedergabe prüfen"),1).show());
   });
  }
  void prepared(MediaPlayer m){
@@ -213,12 +214,13 @@ public class PlaybackService extends Service {
   lastAt=lastDuration=stopped=0;pausedByUser=false;destination=a;protocol=scheme;source=item;
   Uri track=source;
   name=title;String label=name;
-  playing=false;status=tr("Forbinder til WiiM","Connecting to WiiM","Verbinde mit WiiM");publish();
+  playing=false;status=tr("Forbinder til afspiller","Connecting to player","Verbinde mit Player");publish();
   int token=generation;
   network.execute(()->{
    TrackServer server=null;
    try{
     if(token!=generation)return;
+    if(Renderer.known.containsKey(a))Renderer.known.get(a).live=pos<0;
     if(networkTrack(track)){
      if((pos>=0&&!Room.privateIp(track.getHost()))||!MainActivity.accepted(MainActivity.http(a,scheme,"setPlayerCmd:play:"+track)))throw new java.io.IOException();
      main.post(()->{if(token==generation)watchTrack(token,a,scheme,0,false);});
@@ -240,7 +242,7 @@ public class PlaybackService extends Service {
   });
  }
  void remoteError(){
-  status=tr("Kan ikke afspille filen på WiiM","Cannot play file on WiiM","Datei auf WiiM nicht abspielbar");
+  status=tr("Kan ikke afspille på enheden","Cannot play on this device","Wiedergabe nicht möglich");
   android.widget.Toast.makeText(this,status,android.widget.Toast.LENGTH_LONG).show();
   finish();
  }
@@ -254,6 +256,7 @@ public class PlaybackService extends Service {
      long at=j.optLong("curpos",-1),duration=j.optLong("totlen",0);
      main.post(()->{
       if(token!=generation)return;
+      if(state.equals("error")){remoteError();return;}
       if(state.equals("pause")||state.equals("paused")){pausedByUser=true;stopped=0;}
       if(state.equals("play")||state.equals("playing")){
        if(!playing&&ready)pausedByUser=false;
@@ -271,7 +274,7 @@ public class PlaybackService extends Service {
       }
       boolean active=state.equals("play")||state.equals("playing");
       if(active!=playing||!ready){
-       ready=true;playing=active;status=playing?"WiiM · "+a:state.equals("pause")?"Pause":status;publish();
+       ready=true;playing=active;status=playing?(Renderer.other(a)?Renderer.label(a):"WiiM · "+a):state.equals("pause")?"Pause":status;publish();
       }
       if(!started&&!active&&misses>=12){remoteError();return;}
       watchTrack(token,a,scheme,active||started?0:misses+1,started||active);

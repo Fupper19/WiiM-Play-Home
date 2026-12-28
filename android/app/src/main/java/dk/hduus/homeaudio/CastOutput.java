@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package dk.hduus.homeaudio;
+import android.content.Context;
+import android.os.*;
+import androidx.mediarouter.media.MediaRouter;
+import androidx.mediarouter.media.MediaRouteSelector;
+import com.google.android.gms.cast.*;
+import com.google.android.gms.cast.framework.*;
+import com.google.android.gms.cast.framework.media.RemoteMediaClient;
+import java.util.*;
+import java.util.concurrent.*;
+import java.io.IOException;
+import org.json.JSONObject;
+
+public class CastOutput extends Renderer {
+ public static class Options implements OptionsProvider {
+  public CastOptions getCastOptions(Context context){
+   return new CastOptions.Builder().setReceiverApplicationId(CastMediaControlIntent.DEFAULT_MEDIA_RECEIVER_APPLICATION_ID)
+    .setCastMediaOptions(null).build();
+  }
+  public List<SessionProvider> getAdditionalSessionProviders(Context c){return null;}
+ }
+ static class Browser extends MediaRouter.Callback {
+  final MainActivity a;
+  MediaRouter router;
+  CastContext context;
+  MediaRouteSelector selector;
+  final Map<String,MediaRouter.RouteInfo> routes=new LinkedHashMap<>();
+  Browser(MainActivity activity){a=activity;}
+  void start(){
+   try{
+    if(router!=null)return;
+    context=CastContext.getSharedInstance(a.getApplicationContext());
+    selector=new MediaRouteSelector.Builder().addControlCategory(CastMediaControlIntent.categoryForCast(CastMediaControlIntent.DEFAULT_MEDIA_RECEIVER_APPLICATION_ID)).build();
+    router=MediaRouter.getInstance(a.getApplicationContext());
+    router.addCallback(selector,this,MediaRouter.CALLBACK_FLAG_REQUEST_DISCOVERY);
+    refresh();
+   }catch(RuntimeException|LinkageError ignored){}
+  }
+  void close(){if(router!=null)router.removeCallback(this);router=null;}
+  void refresh(){
+   if(router==null||a.disposed)return;
+   routes.clear();
+   for(MediaRouter.RouteInfo route:router.getRoutes()){
+    if(!route.matchesSelector(selector)||route.isDefault()||!route.isEnabled())continue;
+    CastDevice d=CastDevice.getFromBundle(route.getExtras());
+    if(d==null)continue;
+    String key="cast:"+d.getDeviceId();
+    routes.put(key,route);
+    CastOutput item=new CastOutput();
+    item.key=key;item.name="Cast · "+d.getFriendlyName();item.manager=context.getSessionManager();
+    item.host=d.getIpAddress()==null?"":d.getIpAddress().getHostAddress();
+    known.put(key,item);
+   }
+   a.refreshOutputs();
+  }
+  public void onRouteAdded(MediaRouter r,MediaRouter.RouteInfo info){refresh();}
+  public void onRouteRemoved(MediaRouter r,MediaRouter.RouteInfo info){refresh();}
+  public void onRouteChanged(MediaRouter r,MediaRouter.RouteInfo info){refresh();}
+  int attempt;
+  void choose(String id){
+   MediaRouter.RouteInfo route=routes.get(id);if(route==null)return;
+   a.report(a.tr("Forbinder til Cast…","Connecting to Cast…","Cast verbinden…"));
+   route.select();waitFor(id,++attempt,0);
+  }
+  void waitFor(String id,int token,int n){
+   if(a.disposed||attempt!=token)return;
+   CastOutput output=(CastOutput)known.get(id);
+   if(output!=null&&output.session()!=null){a.select(id);return;}
+   if(n>=60){a.notice(a.tr("Cast kunne ikke forbindes","Cast connection failed","Cast nicht erreichbar"));return;}
+   a.handler.postDelayed(()->waitFor(id,token,n+1),300);
+  }
+ }
+ SessionManager manager;
+ CastSession session(){
+  CastSession s=manager.getCurrentCastSession();
+  if(s==null||!s.isConnected()||s.getCastDevice()==null||!key.equals("cast:"+s.getCastDevice().getDeviceId()))return null;
+  return s;
+ }
+ static String state(int player,int reason){
+  switch(player){
+   case MediaStatus.PLAYER_STATE_PLAYING:return "play";
+   case MediaStatus.PLAYER_STATE_PAUSED:return "pause";
+   case MediaStatus.PLAYER_STATE_IDLE:return reason==MediaStatus.IDLE_REASON_ERROR?"error":"stop";
+   default:return "buffering";
+  }
+ }
+ @Override String command(String cmd)throws Exception{
+  CompletableFuture<String> result=new CompletableFuture<>();
+  new Handler(Looper.getMainLooper()).post(()->{
+   try{
+    CastSession s=session();if(s==null)throw new IOException("Cast offline");
+    RemoteMediaClient m=s.getRemoteMediaClient();if(m==null)throw new IOException();
+    if(cmd.equals("getPlayerStatus")){
+     String status=state(m.getPlayerState(),m.getIdleReason());
+     JSONObject info=new JSONObject().put("status",status).put("vol",Math.round(s.getVolume()*100))
+       .put("mute",s.isMute()?1:0).put("curpos",m.getApproximateStreamPosition()).put("totlen",m.getStreamDuration());
+     result.complete(info.toString());return;
+    }
+    if(!cmd.startsWith("setPlayerCmd:"))throw new IOException();
+    String action=cmd.substring("setPlayerCmd:".length());
+    com.google.android.gms.common.api.PendingResult<RemoteMediaClient.MediaChannelResult> reply;
+    if(action.startsWith("play:")){
+     String link=action.substring(5);
+     MediaInfo info=new MediaInfo.Builder(link).setContentType(mime(link)).setStreamType(live?MediaInfo.STREAM_TYPE_LIVE:MediaInfo.STREAM_TYPE_BUFFERED).build();
+     reply=m.load(new MediaLoadRequestData.Builder().setMediaInfo(info).setAutoplay(true).build());
+    }else if(action.startsWith("vol:")){s.setVolume(Integer.parseInt(action.substring(4))/100.0);result.complete("OK");return;}
+    else if(action.startsWith("mute:")){s.setMute(action.endsWith(":1"));result.complete("OK");return;}
+    else if(action.startsWith("seek:"))reply=m.seek(1000L*Long.parseLong(action.substring(5)));
+    else if(action.equals("pause"))reply=m.pause();
+    else if(action.equals("resume"))reply=m.play();
+    else if(action.equals("onepause"))reply=m.isPlaying()?m.pause():m.play();
+    else if(action.equals("stop"))reply=m.stop();
+    else throw new IOException("Unsupported");
+    reply.setResultCallback(r->result.complete(r.getStatus().isSuccess()?"OK":"ERROR"));
+   }catch(Exception e){result.completeExceptionally(e);}
+  });
+  return result.get(12,TimeUnit.SECONDS);
+ }
+}

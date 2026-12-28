@@ -62,11 +62,11 @@ final class Dlna {
  static class Server {URL url;String service,name;}
  static Element request(URL u,String action,String body)throws Exception{
   HttpURLConnection c=(HttpURLConnection)u.openConnection();
-  c.setConnectTimeout(2500);c.setReadTimeout(7000);c.setInstanceFollowRedirects(false);
+  c.setConnectTimeout(2500);c.setReadTimeout(action!=null&&!action.endsWith("#Browse")?3200:7000);c.setInstanceFollowRedirects(false);
   try{
    if(body!=null){
     c.setDoOutput(true);c.setRequestProperty("Content-Type","text/xml; charset=\"utf-8\"");
-    c.setRequestProperty("SOAPAction","\""+action+"#Browse\"");
+    c.setRequestProperty("SOAPAction","\""+action+"\"");
     try(OutputStream out=c.getOutputStream()){out.write(body.getBytes("UTF-8"));}
    }
    try(InputStream in=c.getInputStream()){return xml(new String(Artwork.read(in),"UTF-8")).getDocumentElement();}
@@ -114,7 +114,7 @@ final class Dlna {
   Set<String> seen=new HashSet<>();
   for(int start=0;start<20000;){
    String body="<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:Browse xmlns:u=\""+s.service+"\"><ObjectID>"+android.text.TextUtils.htmlEncode(folder.id)+"</ObjectID><BrowseFlag>BrowseDirectChildren</BrowseFlag><Filter>*</Filter><StartingIndex>"+start+"</StartingIndex><RequestedCount>100</RequestedCount><SortCriteria/></u:Browse></s:Body></s:Envelope>";
-   Element response=request(s.url,s.service,body);
+   Element response=request(s.url,s.service+"#Browse",body);
    int n=Integer.parseInt(val(response,"NumberReturned"));if(n<=0)break;
    String result=val(response,"Result");if(!seen.add(UUID.nameUUIDFromBytes(result.getBytes("UTF-8")).toString()))break;
    list.addAll(parse(s.url,result));start+=n;

@@ -1,0 +1,51 @@
+name: Publish Android 1.4
+on:
+  push:
+    branches: [publish-android-1.4]
+    paths: ['.github/workflows/publish-android-1.4.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'Fupper19/WiiM-Play-Home'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      GH_REPO: Fupper19/WiiM-Play-Home
+      GH_TOKEN: ${{ github.token }}
+      APK: Home-Audio-Player-Android-1.4.apk
+      HASH: 7fa748254904be1cf8a8bdbc71c6a7fea0edd3c4cd70a8b7993f41a995b63309
+    steps:
+      - name: Verify the tested Android build
+        run: |
+          gh run download 52378966707 -n Home-Audio-Player-Android
+          mv Home-Audio-Player-Android-1.4-beta4.apk "$APK"
+          echo "$HASH  $APK" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$APK"
+      - name: Publish Android 1.4
+        run: |
+          cat > notes.md <<'END'
+          Home Audio Player 1.4 for Android 8.0+
+
+          - Radio logos, track information, album covers, four visualizers and full-screen controls.
+          - Local music and DLNA libraries with queue navigation and automatic next track.
+          - Phone, WiiM, compatible DLNA renderers and Google Cast. Features depend on the receiver.
+          - Use Exit or swipe away the app to stop playback. Minimize to keep listening.
+
+          This is the tested 1.4 Beta 4 APK with its original app label, package ID and debug signature. No reinstall is needed if you already use Beta 4.
+
+          Dansk · Har du allerede 1.4 Beta 4, behøver du ikke installere igen. Vælg lydudgang øverst i appen. Tryk på Luk for at stoppe musikken og afslutte.
+          END
+          if ! gh release view android-1.4 >/dev/null 2>&1; then
+            gh release create android-1.4 --target c9e6d9f8fd5c958a6b1645e25747da1effae4165 --latest=false --title "Home Audio Player 1.4 for Android" --notes-file notes.md "$APK" SHA256SUMS
+          fi
+      - name: Verify public APK download without login
+        run: |
+          gh release view android-1.4 --json isDraft,isPrerelease,url
+          for i in 1 2 3 4 5; do
+            if curl -fsSL "https://github.com/$GH_REPO/releases/download/android-1.4/$APK" -o public.apk && echo "$HASH  public.apk" | sha256sum -c -; then exit 0; fi
+            sleep 5
+          done
+          exit 1

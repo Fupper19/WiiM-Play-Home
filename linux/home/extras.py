@@ -7,7 +7,7 @@ from urllib.request import Request, urlopen
 from local_music import audio_files, folder_files
 
 REPO='https://github.com/Fupper19/WiiM-Play-Home'
-API='https://api.github.com/repos/Fupper19/WiiM-Play-Home/releases/latest'
+API='https://api.github.com/repos/Fupper19/WiiM-Play-Home/releases?per_page=100'
 THEMES={'mint':('#55e6c6','#23574b','#83f4db'), 'blue':('#69baff','#23465e','#a6d8ff'), 'purple':('#c2a0ff','#47365e','#e0cfff')}
 
 def version_tuple(s):
@@ -25,12 +25,45 @@ def release_asset(data, current):
             return (version,url)
     raise ValueError('No matching DEB release asset')
 
+def select_release(data,current):
+    matches=[]
+    for row in data:
+        if not re.fullmatch(r'v\d+\.\d+\.\d+',row.get('tag_name','')): continue
+        try: asset=release_asset(row,current)
+        except ValueError: continue
+        if not asset: continue
+        version,url=asset
+        item=next(x for x in row['assets'] if x.get('browser_download_url')==url)
+        matches.append((version,url,item.get('digest') or '',item.get('size',0)))
+    return max(matches,key=lambda r:version_tuple(r[0]),default=None)
+
 def latest_release(current):
-    req=Request(API,headers={'Accept':'application/vnd.github+json','User-Agent':'WiiM-Play-Home'})
+    req=Request(API,headers={'Accept':'application/vnd.github+json','User-Agent':'HomeAudioPlayer-Linux'})
     with urlopen(req,timeout=10) as r:
-        raw=r.read(2_000_001)
-    if len(raw)>2_000_000: raise ValueError('Release response too large')
-    return release_asset(json.loads(raw),current)
+        raw=r.read(8000001)
+    if len(raw)>8000000: raise ValueError('Release response too large')
+    return select_release(json.loads(raw),current)
+
+def download_update(release):
+    import hashlib, subprocess, tempfile
+    version,url,digest,size=release
+    name=url.rsplit('/',1)[1]
+    if not re.fullmatch(r'wiimplay-home_'+re.escape(version)+r'-\d+_all\.deb',name) or url!=f'{REPO}/releases/download/v{version}/{name}':
+        raise ValueError('Invalid DEB')
+    if not re.fullmatch('sha256:[a-f0-9]{64}',digest) or not 1<=size<=80000000: raise ValueError('SHA-256 / size')
+    with urlopen(Request(url,headers={'User-Agent':'HomeAudioPlayer-Linux'}),timeout=30) as r:
+        if urlsplit(r.geturl()).scheme!='https': raise ValueError('HTTPS')
+        data=r.read(size+1)
+    if len(data)!=size or 'sha256:'+hashlib.sha256(data).hexdigest()!=digest: raise ValueError('SHA-256')
+    folder=Path.home()/'.cache'/'wiimplay-home'
+    folder.mkdir(mode=0o700,parents=True,exist_ok=True)
+    file=Path(tempfile.mkdtemp(dir=folder))/name
+    file.write_bytes(data)
+    for field,expected in [('Package','wiimplay-home'),('Version',name.split('_')[1]),('Architecture','all')]:
+        if subprocess.check_output(['dpkg-deb','-f',str(file),field],text=True).strip()!=expected:
+            file.unlink()
+            raise ValueError('Invalid DEB '+field)
+    return file
 
 def dropped_audio(paths):
     found=[]

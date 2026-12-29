@@ -11,14 +11,14 @@ from tkinter import ttk, messagebox, simpledialog, filedialog
 from concurrent.futures import ThreadPoolExecutor
 from local_music import MusicServer, audio_files, folder_files, route_address, AUDIO_TYPES, duration_ms
 
-from spectrum import Spectrum
+from spectrum import Spectrum, meters
 from pc_player import PCPlayer, system_volume
 from i18n import tr, set_language, LANGUAGES
 import i18n
 import nowplaying
-from extras import THEMES, latest_release, dropped_audio, radio_backup, folder_cover, REPO
+from extras import THEMES, download_update, latest_release, dropped_audio, radio_backup, folder_cover, REPO
 
-VERSION = '0.16.7'
+VERSION = '0.17.0'
 SIDEBAR_WIDTH = 240
 MAIN_ART_SIZE = 328
 PC_OUTPUT = 'Denne pc – højttalere / hovedtelefoner'
@@ -552,7 +552,177 @@ def image_bytes(raw):
         if im.width*im.height>16_000_000: raise ValueError(tr('Billedet er for stort'))
         im=ImageOps.contain(im.convert('RGBA'),(256,256)); canvas=Image.new('RGBA',(256,256),'#102b2b'); canvas.alpha_composite(im,((256-im.width)//2,(256-im.height)//2)); out=io.BytesIO(); canvas.save(out,format='PNG'); return out.getvalue()
 
+def shifted(levels,target):
+    delta=target-max(levels.values())
+    return {k:max(0,min(100,v+delta)) for k,v in levels.items()}
+
+PLUGIN='http://moddevices.com/plugins/caps/Eq10HP'
+BANDS=('band31hz','band63hz','band125hz','band4khz','band8khz','band16khz')
+
+def read_tone(ip):
+    raw=api(ip,'EQGetLV2BandEx:'+PLUGIN)
+    if raw.get('pluginURI')!=PLUGIN or raw.get('channelMode')!='Stereo' or raw.get('status')!='OK' or raw.get('EQStat','').lower()!='on' or not raw.get('source_name'):
+        raise ValueError(tr('Ikke bekræftet'))
+    bands={b['param_name']:float(b['value']) for b in raw['EQBand']}
+    gains=[bands[key] for key in BANDS]
+    if not all(-12<=v<=12 for v in gains): raise ValueError(tr('Ikke bekræftet'))
+    return raw['source_name'],gains
+
+def write_tone(ip,tone,changes):
+    if read_tone(ip)!=tone: raise ValueError(tr('Ikke bekræftet'))
+    gains=[max(-12,min(12,v+changes[i//3])) for i,v in enumerate(tone[1])]
+    data=dict(pluginURI=PLUGIN,channelMode='Stereo',source_name=tone[0],EQBand=[
+        dict(param_name=k,value=gains[i]) for i,k in enumerate(BANDS) if changes[i//3]])
+    checked(ip,'EQSetLV2SourceBand:'+json.dumps(data,separators=(',',':')))
+    source,actual=read_tone(ip)
+    if source!=tone[0] or any(abs(v-w)>.1 for v,w in zip(actual,gains)): raise ValueError(tr('Ikke bekræftet'))
+
 class App:
+    def step_setting(self,event=None):
+        if event is not None:
+            self.cfg.setdefault('volume_steps',{})[self.ip or 'pc']=int(self.step_box.get())
+            self.save()
+        self.step_box.set(self.cfg.get('volume_steps',{}).get(self.ip or 'pc',2))
+
+    def rename_speaker(self):
+        ip=self.ip
+        if not ip: return self.error(tr('Vælg først en WiiM'))
+        label=tr('Omdøb højttaler')
+        name=simpledialog.askstring(label,label,parent=self.root)
+        if name is None: return
+        name=name.strip()
+        if not name or len(name.encode())>32 or re.search(r'[\x00-\x1f\x7f:&?#]',name):
+            return self.error(tr('Ugyldigt navn'))
+        def work():
+            if not probe(ip): raise RuntimeError(tr('Ingen forbindelse'))
+            checked(ip,'setDeviceName:'+name)
+            for _ in range(3):
+                time.sleep(.5)
+                j=api(ip,'getStatusEx')
+                if j.get('DeviceName',j.get('deviceName'))==name: return name
+            raise RuntimeError(tr('Ikke bekræftet'))
+        def done(name):
+            if self.ip==ip:
+                self.device_name.config(text=name)
+                self.scan()
+        self.submit(work,done)
+
+    def tone_controls(self):
+        ip=self.ip
+        if not ip: return self.error(tr('Vælg først en WiiM'))
+        def read():
+            try: tone=read_tone(ip)
+            except Exception: tone=None
+            try:
+                balance=float(api(ip,'getChannelBalance'))
+                if not -1<=balance<=1: raise ValueError()
+                balance=round(balance*100)
+            except Exception: balance=None
+            return tone,balance
+        def show(result):
+            if ip!=self.ip: return
+            tone,balance=result
+            if tone is None and balance is None: return self.error(tr('Ikke tilgængelig på denne enhed'))
+            win=tk.Toplevel(self.root,bg='#10191b')
+            win.title(tr('Bas, diskant og balance')+' · '+ip); win.transient(self.root)
+            def slider(title,extent,initial):
+                var=tk.IntVar(value=initial)
+                tk.Scale(win,label=title,variable=var,length=365,from_=-extent,to=extent,orient='horizontal',
+                         bg='#10191b',fg=self.accent,troughcolor='#295051',highlightthickness=0).pack(padx=18,pady=6)
+                return var
+            if tone:
+                bass=slider(tr('Bas')+' Δ dB',6,0)
+                treble=slider(tr('Diskant')+' Δ dB',6,0)
+            if balance is not None: lr=slider('L  ←  Balance  →  R   %',100,balance)
+            def apply():
+                if ip!=self.ip: return win.destroy()
+                changes=(bass.get(),treble.get()) if tone else (0,0)
+                target=lr.get() if balance is not None else None
+                win.destroy()
+                def work():
+                    if any(changes): write_tone(ip,tone,changes)
+                    if balance!=target:
+                        checked(ip,'setChannelBalance:'+str(target/100))
+                        if abs(float(api(ip,'getChannelBalance'))*100-target)>1: raise ValueError(tr('Ikke bekræftet'))
+                self.submit(work,lambda _:self.note.config(text=tr('Lyd gemt')))
+            ttk.Button(win,text=tr('Gem'),command=apply).pack(pady=12)
+        self.submit(read,show)
+
+    def room_mixer(self):
+        ip=self.ip; gen=self.generation
+        if not ip or self.group_busy or self.room_busy: return self.error(tr('Vælg først en WiiM'))
+        self.room_status.config(text=tr('Læser lydstyrke …'))
+        def read():
+            state=group_state(ip)
+            if state['follower']: raise RuntimeError(tr('Den valgte enhed er ikke hovedenhed'))
+            levels={}
+            for addr in [ip,*state['members']]:
+                try:
+                    v=int(api(addr,'getPlayerStatus')['vol'])
+                    if 0<=v<=100: levels[addr]=v
+                except Exception: pass
+            if ip not in levels: raise RuntimeError(tr('Ingen forbindelse'))
+            return state,levels
+        def fail(e): self.room_status.config(text=str(e))
+        def show(result):
+            if gen!=self.generation: return
+            state,levels=result
+            self.room_status.config(text=tr('Nogle rum er utilgængelige') if len(levels)<=len(state['members']) else '')
+            names={v:k.split(' • ')[0] for k,v in self.devices.items()}
+            win=tk.Toplevel(self.root,bg='#10191b'); win.transient(self.root)
+            win.title(tr('Lydstyrke i hvert rum'))
+            ttk.Label(win,text=tr('Fælles lydstyrke bevarer forskellen mellem rummene')).pack(padx=16,pady=12)
+            controls={}
+            def row(key,name,v):
+                var=tk.IntVar(value=v)
+                line=ttk.Frame(win); line.pack(fill='x',padx=14,pady=5)
+                ttk.Label(line,text=name,width=20).pack(side='left')
+                slider=tk.Scale(line,length=275,variable=var,from_=0,to=100,orient='horizontal',bg='#10191b',
+                                fg=self.accent,troughcolor='#27504b',highlightthickness=0)
+                slider.pack(side='left')
+                def changed(event):
+                    if key is None:
+                        for addr,n in shifted(origin,var.get()).items(): controls[addr].set(n)
+                    else:
+                        origin.update({a:controls[a].get() for a in levels})
+                        controls[None].set(max(origin.values()))
+                for event in ('<B1-Motion>','<ButtonRelease-1>','<KeyRelease>','<ButtonPress-1>'):
+                    slider.bind(event,lambda e:self.root.after_idle(changed,e))
+                controls[key]=var
+            origin=levels.copy()
+            row(None,tr('Fælles'),max(levels.values()))
+            for addr,v in levels.items(): row(addr,names.get(addr,state['members'].get(addr,{}).get('name') or addr),v)
+            def apply():
+                if gen!=self.generation or self.room_busy: return win.destroy()
+                targets={a:controls[a].get() for a in levels if controls[a].get()!=levels[a]}
+                win.destroy()
+                if not targets: return
+                self.room_busy=True; self.volume_controls()
+                def work():
+                    current=group_state(ip)
+                    if current['follower'] or set(current['members'])!=set(state['members']): raise RuntimeError(tr('Ikke bekræftet'))
+                    errors=[]
+                    for addr,value in targets.items():
+                        try:
+                            if addr==ip: room_volume(ip,value)
+                            else:
+                                try: checked(ip,f'multiroom:SlaveVolume:{addr}:{value}')
+                                except Exception: room_volume(addr,value)
+                        except Exception: errors.append(addr)
+                    return errors
+                def done(errors):
+                    self.room_busy=False; self.volume_controls()
+                    if gen!=self.generation: return
+                    if ip in targets and ip not in errors:
+                        self.volume_revision+=1; self.sync_volume(targets[ip])
+                    self.room_status.config(text=tr('Lyd gemt') if not errors else tr('Ikke bekræftet')+' · '+', '.join(errors))
+                def failed(e):
+                    self.room_busy=False; self.volume_controls(); fail(e)
+                self.submit(work,done,failed)
+            ttk.Button(win,text=tr('Gem'),command=apply).pack(pady=14)
+        self.submit(read,show,fail)
+
+
     def __init__(self,root):
         self.root=root; self.cfg=load(); set_language(self.cfg.get('language','da')); self.ip=None; self.devices={}; self.servers=[]; self.server=None; self.path=[]; self.items=[]; self.status={}; self.art_url=''; self.art=None; self.busy=False; self.generation=0; self.jobs=ThreadPoolExecutor(max_workers=4); self.events=queue.Queue(); self.polling=False; self.closed=False
         self.group_busy=False; self.group_snapshot=None; self.renderers={}; self.scanning=False; self.radio_current=None; self.radio_pending=None; self.radio_request=0; self.station_icons={}; self.cover_station=None; self.volume_revision=0; self.volume_timer=None; self.volume_pending=None; self.volume_inflight=False; self.volume_sync=False; self.volume_dragging=False; self.volume_known=False; self.fixed_volume=False
@@ -564,8 +734,8 @@ class App:
         self.dr_data=None
         self.cover_retry=0
         self.album_image=None
-        self.graphics=[tr(x) for x in ('Søjler','Spejl','Bølger','Lysprikker')]
-        self.graph=max(0,min(3,num(self.cfg.get('graph'),0)))
+        self.graphics=[tr(x) for x in ('Søjler','Spejl','Bølger','Lysprikker','VU · Rav','VU · Nat')]
+        self.graph=max(0,min(5,num(self.cfg.get('graph'),4)))
         self.online_covers=tk.BooleanVar(value=self.cfg.get('online_covers',True))
         self.root.bind('<F11>',self.toggle_full)
         self.spectrum=Spectrum(); self.bands=None
@@ -614,6 +784,7 @@ class App:
         self.build_player(); self.build_local_music(); self.build_library(); self.build_radio(); self.build_presets(); self.build_settings(); self.build_device_page(); self.build_language_settings(); self.build_multiroom(); self.build_pro(); self.build_extras(); self.show_page('home')
         if self.cfg.get('output')=='pc': self.select_pc()
         self.root.after(1800,self.start_logos)
+        self.root.after(3500,lambda:self.check_updates(True))
         self.root.after(70,self.drain); self.root.after(300,self.scan); self.root.after(500,self.pc_tick); self.root.after(1200,self.poll); self.root.after(12000,self.auto_group_refresh); self.root.after(30000,self.reconnect_tick)
     def open_mini(self):
         if self.mini is not None:
@@ -720,6 +891,7 @@ class App:
     def show_page(self,key):
         self.pages[key].tkraise(); self.current_page=key
         if key=='home': self.fit_home()
+        if key=='sound': self.step_setting()
         if key=='multiroom': self.refresh_group()
         for k,b in self.nav.items(): b.configure(style='ActiveNav.TButton' if k==key else 'Nav.TButton')
     def connection(self,state):
@@ -758,7 +930,7 @@ class App:
         card=ttk.Frame(page,style='Card.TFrame',padding=12); card.pack(fill='both',expand=True)
         self.group_title=ttk.Label(card,text=tr('Ingen hovedenhed valgt'),style='CardHeading.TLabel',wraplength=680); self.group_title.pack(anchor='w',pady=(0,5))
         self.group_hint=ttk.Label(card,text=tr('Vælg en WiiM øverst.'),style='CardMuted.TLabel',wraplength=680); self.group_hint.pack(anchor='w',pady=(0,10))
-        self.group_tree=ttk.Treeview(card,columns=('ip','role','playback'),show='tree headings',selectmode='extended',height=9)
+        self.group_tree=ttk.Treeview(card,columns=('ip','role','playback'),show='tree headings',selectmode='extended',height=6)
         self.group_tree.heading('#0',text=tr('WiiM-enhed')); self.group_tree.heading('ip',text=tr('IP-adresse')); self.group_tree.heading('role',text=tr('Gruppestatus'))
         self.group_tree.column('#0',width=210,minwidth=110); self.group_tree.column('ip',width=125,minwidth=105); self.group_tree.column('role',width=170,minwidth=130)
         self.group_tree.heading('playback',text=tr('Afspilning')); self.group_tree.column('playback',width=140,minwidth=100); self.group_tree.tag_configure('playing',foreground=self.accent)
@@ -919,6 +1091,7 @@ class App:
         self.group_summary.config(text=tr('Multirum: kun WiiM')); self.group_title.config(text=tr('Pc valgt')); self.group_hint.config(text=tr('Vælg en WiiM for at styre multirum.'))
         if self.volume_timer is not None: self.root.after_cancel(self.volume_timer)
         self.volume_timer=None; self.volume_pending=None; self.volume_inflight=False; self.volume_dragging=False; self.fixed_volume=False; self.volume_known=True
+        self.step_setting(); self.active_input.config(text='')
         self.device.set(tr(PC_OUTPUT)); self.cfg['output']='pc'; self.save(); self.connection('connected')
         self.device_name.config(text=tr('Denne pc')); self.dashboard_info.config(text=tr('Bruger Linux-systemets højttalere eller hovedtelefoner.')); self.devinfo.config(text=tr('WiiM-lydindstillinger kræver en valgt WiiM-enhed.'))
         self.status={'mute':str(int(self.pc.mute))}; self.mute.config(text=tr('Slå lyd til') if self.pc.mute else tr('Slå lyd fra')); self.sync_volume(self.pc.volume); self.volume_controls()
@@ -1199,7 +1372,7 @@ class App:
         ttk.Button(line,text='■',width=3,command=lambda:self.transport('stop')).pack(side='left',padx=3)
         self.loop_choice=ttk.Combobox(line,state='readonly',width=11,values=['Normal',tr('Gentag alle'),tr('Gentag én')]); self.loop_choice.current(0); self.loop_choice.pack(side='left',padx=3); self.loop_choice.bind('<<ComboboxSelected>>',lambda _:self.transport('loopmode:'+str([4,0,1][self.loop_choice.current()])))
         v=ttk.Frame(card,style='Card.TFrame',borderwidth=0); v.pack(in_=info,fill='x',pady=(2,0)); self.mute=ttk.Button(v,text=tr('Slå lyd fra'),command=lambda:self.transport('mute:'+('0' if str(self.status.get('mute'))=='1' else '1'))); self.mute.pack(side='left'); self.volminus=ttk.Button(v,text='−',width=3,command=lambda:self.step_volume(-2)); self.volminus.pack(side='left',padx=(6,0)); self.volume_var=tk.DoubleVar(value=0); self.vol=ttk.Scale(v,from_=0,to=100,variable=self.volume_var,command=self.change_volume,takefocus=True); self.vol.pack(side='left',fill='x',expand=True,padx=5); self.volplus=ttk.Button(v,text='+',width=3,command=lambda:self.step_volume(2)); self.volplus.pack(side='left'); self.voltext=ttk.Label(v,text='—',style='Card.TLabel',width=7,anchor='e'); self.voltext.pack(side='left'); self.vol.bind('<ButtonPress-1>',self.volume_press); self.vol.bind('<ButtonRelease-1>',self.volume_release); self.vol.bind('<Button-4>',lambda _:self.step_volume(2)); self.vol.bind('<Button-5>',lambda _:self.step_volume(-2)); self.vol.bind('<Left>',lambda _:self.step_volume(-1)); self.vol.bind('<Right>',lambda _:self.step_volume(1)); self.volume_hint=ttk.Label(card,text='',style='CardMuted.TLabel',wraplength=460); self.volume_hint.pack(in_=info,anchor='w'); self.volume_controls()
-        self.wave=tk.Canvas(card,height=95,bg='#10191b',highlightthickness=0,borderwidth=0); self.wave.pack(fill='x',pady=(8,0)); self.wave.bind('<Configure>',lambda _:self.draw_wave()); self.draw_wave()
+        self.wave=tk.Canvas(card,height=146 if self.graph>=4 else 95,bg='#10191b',highlightthickness=0,borderwidth=0); self.wave.pack(fill='x',pady=(8,0)); self.wave.bind('<Configure>',lambda _:self.draw_wave()); self.draw_wave()
         # Keep the full-size artwork without clipping controls at narrower window widths.
         def fit_player_controls(event=None):
             available=max(1, row.winfo_width()-art.winfo_width()-18)
@@ -1239,6 +1412,11 @@ class App:
         if width<10 or height<10: return
         playing=self.playback=='playing'
         live=playing and self.pc_mode and self.bands is not None
+        if self.graph>=4 and height>60:
+            meters(canvas,width,height,self.graph==5,playing,self.spectrum.meter if live else None,self.wave_phase)
+            return
+        if getattr(canvas,'dial_state',None):
+            canvas.delete('plate'); canvas.dial_state=None
         large=height>50
         top=22 if large else 3
         bottom=height-5
@@ -1341,6 +1519,8 @@ class App:
     def volume_release(self,event):
         self.volume_dragging=False
     def step_volume(self,delta):
+        custom=self.cfg.get('volume_steps',{}).get(self.ip or 'pc')
+        if custom in (1,2,5,10): delta=custom if delta>0 else -custom
         if self.vol.instate(['!disabled']):
             value=max(0,min(100,round(self.vol.get())+delta)); self.sync_volume(value); self.change_volume(value)
         return 'break'
@@ -1414,6 +1594,9 @@ class App:
             self.submit(work,done,fail)
         self.root.after(1000 if self.local_index is not None or self.dlna_track else 2500,self.poll)
     def update_player(self,s,m,volume_revision=None,radio_revision=None):
+        sources={'1':'AirPlay','2':'DLNA','3':'Wi-Fi','10':'Wi-Fi','20':'Wi-Fi','4':'Line In','40':'Line In','60':'Line In','5':'Bluetooth','41':'Bluetooth','6':'S/PDIF','43':'S/PDIF','11':'USB','51':'USB','31':'Spotify Connect','49':'HDMI','99':tr('Multirum')}
+        mode=str(s.get('mode','—'))
+        self.active_input.config(text=tr('Lydkilde')+' · '+sources.get(mode,mode)+'    '+tr('Lydstyrke')+' · '+str(s.get('vol','—'))+' %')
         self.connection('connected'); self.set_playback(playback_state(s)); self.play_button.config(text='Ⅱ' if self.playback=='playing' else '▶'); self.status=s; meta=m.get('metaData',m.get('metadata',m)); meta=meta if isinstance(meta,dict) else {}; title=meta.get('title') or decoded(s.get('Title')) or tr('Ingen titel'); artist=meta.get('artist') or decoded(s.get('Artist')); album=meta.get('album') or decoded(s.get('Album')); self.track.config(text=title); self.artist.config(text=' • '.join(filter(None,[artist,album]))); self.quality.config(text=audio_details(s,meta)); total=num(s.get('totlen')); cur=num(s.get('curpos')); self.progress.configure(to=max(1,total/1000)); self.progress.set(cur/1000); self.times.config(text=fmt(cur)+' / '+fmt(total)); self.update_volume_status(s,volume_revision); self.mute.config(text=tr('Slå lyd til') if str(s.get('mute'))=='1' else tr('Slå lyd fra')); art=meta.get('albumArtURI') or meta.get('albumArtUrl') or meta.get('artUrl') or ''
         if self.radio_pending is not None or (radio_revision is not None and radio_revision!=self.radio_request):
             self.active_station=None; self.refresh_radio_marks(); return
@@ -1477,6 +1660,7 @@ class App:
         box.current(self.graph)
         def change(_):
             self.graph=box.current()
+            self.wave.configure(height=146 if self.graph>=4 else 95)
             self.cfg['graph']=self.graph
             self.save()
             self.graph_box.current(self.graph)
@@ -2071,8 +2255,18 @@ class App:
         presets=ttk.Frame(self.favtabs,padding=12); self.favtabs.add(presets,text=tr('WiiM-presets')); ttk.Label(presets,text=tr('WiiM-enhedens gemte presets'),style='Title.TLabel').pack(anchor='w',pady=10); ttk.Label(presets,text=tr('Afspiller presets, der allerede er gemt på enheden.')).pack(anchor='w'); grid=ttk.Frame(presets); grid.pack(pady=20)
         for i in range(1,13): ttk.Button(grid,text=f'Preset {i}',width=18,command=lambda n=i:self.command('MCUKeyShortClick:'+str(n))).grid(row=(i-1)//3,column=(i-1)%3,padx=6,pady=6)
     def build_settings(self):
-        ttk.Label(self.settings,text=tr('Lyd og enhedsindstillinger'),style='Title.TLabel').pack(anchor='w',pady=8); self.devinfo=ttk.Label(self.settings,text=tr('Ingen enhed valgt'),wraplength=750); self.devinfo.pack(anchor='w',pady=8); bar=ttk.Frame(self.settings); bar.pack(fill='x',pady=8); ttk.Label(bar,text=tr('Lydkilde')).pack(side='left'); self.inputbox=ttk.Combobox(bar,state='readonly',values=[tr('Netværk'),'Bluetooth','Line In',tr('Optisk')],width=20); self.inputbox.pack(side='left',padx=10); ttk.Button(bar,text=tr('Skift lydkilde'),command=lambda:self.transport('switchmode:'+['wifi','bluetooth','line-in','optical'][self.inputbox.current()]) if self.inputbox.current()>=0 else None).pack(side='left'); bar=ttk.Frame(self.settings); bar.pack(fill='x',pady=8); ttk.Label(bar,text='Equalizer').pack(side='left'); self.eq=ttk.Combobox(bar,state='readonly',width=25); self.eq.pack(side='left',padx=10); ttk.Button(bar,text=tr('Anvend EQ'),command=lambda:self.command('EQOff' if self.eq.get()=='Off' else 'EQLoad:'+self.eq.get()) if self.eq.get() else None).pack(side='left'); ttk.Button(self.settings,text=tr('Opdatér enhedsinfo og EQ'),command=self.refresh_settings).pack(anchor='w',pady=8); ttk.Label(self.settings,text=tr('Tilgængelige lydkilder og EQ afhænger af WiiM-modellen.\nIngen indstillinger ændres automatisk.'),wraplength=720).pack(anchor='w',pady=12)
+        ttk.Label(self.settings,text=tr('Lyd og enhedsindstillinger'),style='Title.TLabel').pack(anchor='w',pady=8); self.devinfo=ttk.Label(self.settings,text=tr('Ingen enhed valgt'),wraplength=750); self.devinfo.pack(anchor='w',pady=8); bar=ttk.Frame(self.settings); bar.pack(fill='x',pady=8); ttk.Label(bar,text=tr('Lydkilde')).pack(side='left'); self.inputbox=ttk.Combobox(bar,state='readonly',values=[tr('Netværk'),'Bluetooth','Line In',tr('Optisk'),'USB','HDMI'],width=20); self.inputbox.pack(side='left',padx=10); ttk.Button(bar,text=tr('Skift lydkilde'),command=lambda:self.transport('switchmode:'+['wifi','bluetooth','line-in','optical','usb','hdmi'][self.inputbox.current()]) if self.inputbox.current()>=0 else None).pack(side='left'); bar=ttk.Frame(self.settings); bar.pack(fill='x',pady=8); ttk.Label(bar,text='Equalizer').pack(side='left'); self.eq=ttk.Combobox(bar,state='readonly',width=25); self.eq.pack(side='left',padx=10); ttk.Button(bar,text=tr('Anvend EQ'),command=lambda:self.command('EQOff' if self.eq.get()=='Off' else 'EQLoad:'+self.eq.get()) if self.eq.get() else None).pack(side='left'); ttk.Button(self.settings,text=tr('Opdatér enhedsinfo og EQ'),command=self.refresh_settings).pack(anchor='w',pady=8); ttk.Label(self.settings,text=tr('Tilgængelige lydkilder og EQ afhænger af WiiM-modellen.\nIngen indstillinger ændres automatisk.'),wraplength=720).pack(anchor='w',pady=12)
+        row=ttk.Frame(self.settings); row.pack(anchor='w',pady=5)
+        ttk.Label(row,text=tr('Lydstyrketrin')+' %').pack(side='left')
+        self.step_box=ttk.Combobox(row,state='readonly',values=(1,2,5,10),width=4)
+        self.step_box.pack(side='left',padx=8); self.step_setting()
+        self.step_box.bind('<<ComboboxSelected>>',self.step_setting)
+        ttk.Button(row,text=tr('Omdøb højttaler'),command=self.rename_speaker).pack(side='left',padx=4)
+        ttk.Button(row,text=tr('Bas, diskant og balance'),command=self.tone_controls).pack(side='left',padx=4)
+        self.active_input=ttk.Label(self.settings,text='')
+        self.active_input.pack(anchor='w',pady=4)
     def refresh_settings(self):
+        self.step_setting()
         if not self.ip: return
         ip=self.ip; gen=self.generation
         def work():
@@ -2100,6 +2294,7 @@ class App:
         page=self.pages['multiroom']; controls=ttk.Frame(page); controls.pack(fill='x',pady=3)
         self.room_level=tk.IntVar(value=20); ttk.Label(controls,text=tr('Lydstyrke %')).pack(side='left'); ttk.Spinbox(controls,from_=0,to=100,textvariable=self.room_level,width=5).pack(side='left',padx=5)
         ttk.Button(controls,text=tr('Anvend på valgte'),command=lambda:self.set_rooms(False)).pack(side='left',padx=4); ttk.Button(controls,text=tr('Hele gruppen'),command=lambda:self.set_rooms(True)).pack(side='left',padx=4); ttk.Button(controls,text=tr('Gem gruppe'),command=self.save_group).pack(side='left',padx=4)
+        ttk.Button(controls,text=tr('Lydstyrke i hvert rum'),command=self.room_mixer).pack(side='left',padx=3)
         self.room_status=ttk.Label(page,text=tr('Markér en eller flere enheder. Vælg niveau og anvend.'),style='Muted.TLabel',wraplength=700); self.room_status.pack(anchor='w')
         # EQ editor in its own dialog so the original settings remain usable.
         ttk.Button(self.settings,text=tr('Grafisk 10-bånds EQ og egne profiler'),command=self.open_eq).pack(anchor='w',pady=5)
@@ -2113,7 +2308,10 @@ class App:
         self.theme_choice=ttk.Combobox(bar,state='readonly',values=[tr(x) for x in ('Mintgrøn','Blå','Lilla')],width=13)
         keys=list(THEMES); self.theme_choice.current(keys.index(self.cfg.get('theme')) if self.cfg.get('theme') in keys else 0); self.theme_choice.pack(side='left',padx=8)
         ttk.Button(bar,text=tr('Gem tema'),command=self.apply_theme).pack(side='left')
-        ttk.Button(page,text=tr('Søg efter opdateringer'),command=self.check_updates).pack(anchor='w',pady=5)
+        row=ttk.Frame(page); row.pack(anchor='w',pady=3)
+        self.auto_updates=tk.BooleanVar(value=self.cfg.get('auto_updates',True))
+        ttk.Button(row,text=tr('Søg efter opdateringer'),command=self.check_updates).pack(side='left')
+        ttk.Checkbutton(row,text=tr('Automatisk tjek ved opstart'),variable=self.auto_updates,command=self.toggle_updates).pack(side='left',padx=8)
         page=self.pages['local']; bar=ttk.Frame(page); bar.pack(fill='x',pady=3)
         ttk.Button(bar,text=tr('Mine afspilningslister'),command=self.playlist_dialog).pack(side='left')
         try:
@@ -2142,13 +2340,38 @@ class App:
         i=self.theme_choice.current()
         if i<0: return
         self.cfg['theme']=list(THEMES)[i]; self.save(); messagebox.showinfo(tr('Farvetema'),tr('Genstart appen for at anvende temaet.'),parent=self.root)
-    def check_updates(self):
-        self.note.config(text=tr('Søger efter opdateringer …'))
+    def toggle_updates(self):
+        self.cfg['auto_updates']=self.auto_updates.get()
+        self.save()
+        if self.auto_updates.get(): self.check_updates(True)
+
+    def check_updates(self,automatic=False):
+        if self.closed or getattr(self,'checking_updates',False): return
+        if automatic and (not self.auto_updates.get() or 0<=time.time()-num(self.cfg.get('last_update_check'),0)<86400): return
+        self.checking_updates=True
+        if not automatic: self.note.config(text=tr('Søger efter opdateringer …'))
+        def failed(e):
+            self.checking_updates=False
+            if not automatic: self.error(tr('Kunne ikke hente udgivelser: ')+str(e))
+        def install(file):
+            self.note.config(text=str(file))
+            try: subprocess.Popen(['xdg-open',str(file)])
+            except OSError: messagebox.showinfo(tr('Opdatering'),str(file),parent=self.root)
         def done(result):
-            if not result: self.note.config(text=tr('Du har den nyeste udgivelse')); return
-            version,url=result; self.note.config(text=tr('Ny version: ')+version)
-            if messagebox.askyesno(tr('Opdatering'),tr('Ny version: ')+version+'\n'+tr('Hent DEB-filen i browseren og installér den. Fortsæt?'),parent=self.root): webbrowser.open(url)
-        self.submit(lambda:latest_release(VERSION),done,lambda e:self.error(tr('Kunne ikke hente udgivelser: ')+str(e)))
+            self.checking_updates=False
+            if automatic and not self.auto_updates.get(): return
+            self.cfg['last_update_check']=int(time.time()); self.save()
+            if not result:
+                if not automatic: self.note.config(text=tr('Du har den nyeste udgivelse'))
+                return
+            version,url,digest,size=result
+            self.note.config(text=tr('Ny version: ')+version)
+            title=tr('Ny version: ')+version+'\n'
+            if not digest:
+                if messagebox.askyesno(tr('Opdatering'),title+tr('Hent DEB-filen i browseren og installér den. Fortsæt?'),parent=self.root): webbrowser.open(url)
+            elif messagebox.askyesno(tr('Opdatering'),title+tr('Hent, kontrollér og åbn pakken til installation?'),parent=self.root):
+                self.submit(lambda:download_update(result),install,self.error)
+        self.submit(lambda:latest_release(VERSION),done,failed)
     def drop_music(self,data):
         try: paths=self.root.tk.splitlist(data)
         except tk.TclError: return 'refuse_drop'

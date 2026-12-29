@@ -583,3 +583,22 @@ for key,en,de,sv in [
     EN[key]=en
     DE[key]=de
     SV[key]=sv
+
+for key,en,de,sv in [
+ ('VU · Rav','VU · Amber','VU · Bernstein','VU · Bärnsten'),
+ ('VU · Nat','VU · Night','VU · Nacht','VU · Natt'),
+ ('Omdøb højttaler','Rename speaker','Lautsprecher umbenennen','Byt namn på högtalaren'),
+ ('Ugyldigt navn','Invalid name','Ungültiger Name','Ogiltigt namn'),
+ ('Ikke bekræftet','Not confirmed','Nicht bestätigt','Inte bekräftat'),
+ ('Ikke tilgængelig på denne enhed','Unavailable on this device','Auf diesem Gerät nicht verfügbar','Inte tillgängligt på enheten'),
+ ('Bas, diskant og balance','Bass, treble and balance','Bass, Höhen und Balance','Bas, diskant och balans'),
+ ('Bas','Bass','Bass','Bas'),('Diskant','Treble','Höhen','Diskant'),('Gem','Save','Speichern','Spara'),
+ ('Lyd gemt','Sound saved','Klang gespeichert','Ljud sparat'),
+ ('Læser lydstyrke …','Reading volume …','Lautstärke wird gelesen …','Läser volym …'),
+ ('Nogle rum er utilgængelige','Some rooms are unavailable','Einige Räume nicht erreichbar','Vissa rum är inte tillgängliga'),
+ ('Lydstyrke i hvert rum','Room volumes','Raumlautstärke','Volym per rum'),
+ ('Fælles lydstyrke bevarer forskellen mellem rummene','Group volume keeps the differences between rooms','Gruppenlautstärke erhält die Unterschiede zwischen Räumen','Gruppvolym bevarar skillnaden mellan rummen'),
+ ('Fælles','Group','Gruppe','Grupp'),('Lydstyrketrin','Volume step','Lautstärkeschritt','Volymsteg'),
+ ('Automatisk tjek ved opstart','Check automatically at startup','Beim Start automatisch prüfen','Kontrollera vid start'),
+ ('Hent, kontrollér og åbn pakken til installation?','Download, verify and open the installer?','Paket herunterladen, prüfen und öffnen?','Hämta, kontrollera och öppna paketet?')]:
+    EN[key]=en; DE[key]=de; SV[key]=sv

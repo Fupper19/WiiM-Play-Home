@@ -54,3 +54,74 @@ jobs:
           name: receiver-${{ matrix.abi }}
           path: android/app/src/main/jniLibs
           retention-days: 1
+      - uses: actions/upload-artifact@v4
+        if: matrix.abi == 'x86_64'
+        with:
+          name: third-party
+          path: android/receiver/vendor/*.tgz
+          compression-level: 0
+          retention-days: 1
+  package:
+    needs: native
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: receiver-*
+          path: android/app/src/main/jniLibs
+          merge-multiple: true
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: robolectric-4.14.1-sdk34-35-i7
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Test and assemble
+        working-directory: android
+        run: |
+          export ROBOLECTRIC_REPO=https://maven-central.storage-download.googleapis.com/maven2
+          gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease :app:assembleDebug
+          APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          for arch in arm64-v8a armeabi-v7a x86_64; do unzip -Z1 "$APK" | grep "lib/$arch/libhapair.so"; done
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep leanback
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Google-TV-1.2-unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+      - uses: actions/download-artifact@v4
+        with:
+          name: third-party
+          path: third-party
+      - name: Provide corresponding sources
+        run: |
+          git archive --format=zip --output=Home-Audio-TV-1.2-source.zip HEAD android .github/workflows/android.yml
+          zip -q -0 Home-Audio-TV-1.2-source.zip third-party/*.tgz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tv-source
+          path: Home-Audio-TV-1.2-source.zip
+          retention-days: 7
+          compression-level: 0
+      - name: Load native receiver, register and stop on Android
+        timeout-minutes: 9
+        run: |
+          set -euo pipefail
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin"
+          "$SDK/sdkmanager" "system-images;android-31;default;x86_64" "emulator"
+          echo no | "$SDK/avdmanager" create avd --force -n airtest -k 'system-images;android-31;default;x86_64'
+          sudo chown "$USER" /dev/kvm
+          "$ANDROID_HOME/emulator/emulator" -avd airtest -no-window -gpu swiftshader_indirect -noaudio -no-snapshot -no-boot-anim -camera-back none > /tmp/emu.log 2>&1 &
+          trap 'tail -12 /tmp/emu.log; adb emu kill || true' EXIT
+          adb wait-for-device
+          for i in {1..100}; do if adb shell getprop sys.boot_completed | grep -q 1; then break; fi; sleep 2; done
+          adb shell input keyevent 82
+          bash android/receiver/smoke.sh

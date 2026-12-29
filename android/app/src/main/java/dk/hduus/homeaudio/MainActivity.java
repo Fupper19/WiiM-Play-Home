@@ -178,7 +178,7 @@ default:return 0;}}
  android.graphics.drawable.Drawable art=artImage.getDrawable();
  accent(art instanceof android.graphics.drawable.BitmapDrawable?((android.graphics.drawable.BitmapDrawable)art).getBitmap():null);
  }if(mini!=null)mini.setText((playing?"▶  ":"Ⅱ  ")+title.getText());}
- void about(){new AlertDialog.Builder(this).setTitle("Home Audio Player TV 1.1").setMessage("unofficial controller for wiim devices\n\n"+tr("Udviklet af HDUUS i samarbejde med ChatGPT","Developed by HDUUS with ChatGPT","Entwickelt von HDUUS mit ChatGPT")+"\nGPL v3+").setPositiveButton("OK",null).show();}
+ void about(){new AlertDialog.Builder(this).setTitle("Home Audio Player TV 1.2 Beta 1").setMessage("unofficial controller for wiim devices\n\n"+tr("Udviklet af HDUUS i samarbejde med ChatGPT","Developed by HDUUS with ChatGPT","Entwickelt von HDUUS mit ChatGPT")+"\nGPL v3+").setPositiveButton("OK",null).show();}
  @Override public void onCreate(Bundle b){super.onCreate(b);
   television=tvMode();
   audio=(AudioManager)getSystemService(AUDIO_SERVICE);setVolumeControlStream(AudioManager.STREAM_MUSIC);
@@ -774,6 +774,7 @@ default:return 0;}}
   top.addView(text(tr("NU AFSPILLES","NOW PLAYING","AKTUELLE WIEDERGABE"),13,muted),new LinearLayout.LayoutParams(0,-2,1));
   Button toggle=button(full?"×":"⛶",this::expand);
   toggle.setTextSize(22);toggle.setContentDescription(full?tr("Luk fuldskærm","Exit fullscreen","Vollbild beenden"):tr("Fuldskærm","Fullscreen","Vollbild"));
+  if(television&&!full)top.addView(airButton(),new LinearLayout.LayoutParams(dp(102),dp(44)));
   top.addView(visuals());top.addView(toggle,new LinearLayout.LayoutParams(dp(48),dp(44)));body.addView(top);
   LinearLayout options=row();
   speakerButton=button("",()->{if(Renderer.other(ip))volumeDialog();else speakers.open(ip);});weighted(options,speakerButton);updateOutput();
@@ -1133,8 +1134,16 @@ default:return 0;}}
   }
   return false;
  }
+ Button airButton(){
+  return button("AirPlay",()->{
+   if(ip.isEmpty()&&!streaming())release();
+   startActivity(new Intent(this,AirReceiver.class).putExtra("language",language).putExtra("style",prefs.getInt("visual",4)));
+  });
+ }
  void settings(){reset("settings");body.addView(text(tr("Indstillinger","Settings","Einstellungen"),26,ink));option("language",tr("Sprog","Language","Sprache"),language,new String[]{"Dansk","English","Deutsch"});
  option("theme",tr("Tema","Theme","Design"),theme,new String[]{tr("Automatisk","Automatic","Automatisch"),tr("Lyst","Light","Hell"),tr("Mørkt","Dark","Dunkel")});
+ body.addView(airButton());
+ body.addView(text(tr("Åbn AirPlay for at modtage musik fra iPhone på TV’et. Tilbage slukker modtageren.","Open AirPlay to receive iPhone music. Back stops the receiver.","AirPlay empfängt Musik vom iPhone. Zurück beendet den Empfang."),14,muted));
  body.addView(button(tr("Automatisk tjek for TV-opdateringer","Check for TV updates automatically","TV-Updates automatisch prüfen")+(prefs.getBoolean("tvUpdates",true)?"  ✓":"  ×"),()->{
   prefs.edit().putBoolean("tvUpdates",!prefs.getBoolean("tvUpdates",true)).apply();settings();
  }));

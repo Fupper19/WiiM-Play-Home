@@ -84,7 +84,7 @@ final class TvUpdates {
   a.background.execute(()->{
    try{
     String current=a.getPackageManager().getPackageInfo(a.getPackageName(),0).versionName;
-    Release r=latest(new JSONArray(text("https://api.github.com/repos/"+REPO+"/releases?per_page=100",6000000)),version("google-tv-"+current));
+    Release r=latest(new JSONArray(text("https://api.github.com/repos/"+REPO+"/releases?per_page=100",6000000)),version("google-tv-"+(current.contains("-beta")?"1.1":current)));
     a.ui(()->{
      busy=false;
      if(!a.foregroundUI)return;
@@ -109,7 +109,7 @@ final class TvUpdates {
   PackageManager pm=a.getPackageManager();
   PackageInfo current=pm.getPackageInfo(a.getPackageName(),PackageManager.GET_SIGNATURES);
   PackageInfo next=pm.getPackageArchiveInfo(apk.getAbsolutePath(),PackageManager.GET_SIGNATURES);
-  return next!=null&&a.getPackageName().equals(next.packageName)&&next.versionCode>current.versionCode&&
+  return next!=null&&"dk.hduus.homeaudio.tv".equals(next.packageName)&&next.versionCode>current.versionCode&&
     current.signatures!=null&&current.signatures.length>0&&Arrays.equals(current.signatures,next.signatures);
  }
  void download(Release r){

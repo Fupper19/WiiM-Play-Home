@@ -163,4 +163,30 @@ public class DesignTest {
   android.graphics.Canvas c=new android.graphics.Canvas(android.graphics.Bitmap.createBitmap(800,220,android.graphics.Bitmap.Config.ARGB_8888));
   for(int s=4;s<=5;s++)m.draw(c,800,220,s,pair,true,true,2000,"DEMO");
  }
+ @Test public void airPlayTrackAndVu() throws Exception {
+  java.io.ByteArrayOutputStream body=new java.io.ByteArrayOutputStream();
+  java.io.DataOutputStream out=new java.io.DataOutputStream(body);
+  for(String value:new String[]{"minmNummer","asarSøren","asalPlade"}){
+   byte[] b=value.substring(4).getBytes("UTF-8");
+   out.writeBytes(value.substring(0,4));out.writeInt(b.length);out.write(b);
+  }
+  java.nio.ByteBuffer wrapped=java.nio.ByteBuffer.allocate(8+body.size());
+  wrapped.putInt(0x6d6c6974).putInt(body.size()).put(body.toByteArray());
+  assertArrayEquals(new String[]{"Nummer","Søren","Plade"},AirData.track(wrapped.array()));
+  wrapped.putInt(4,Integer.MAX_VALUE);
+  assertArrayEquals(new String[]{"","",""},AirData.track(wrapped.array()));
+  assertEquals("1",AirData.txt(new byte[]{4,99,110,61,49}).get("cn"));
+  float[] meter=new float[2];
+  AirData.measure(new byte[]{0,-128,0,0},meter);
+  assertEquals(.707,meter[0],.001);assertEquals(1,meter[1],.001);
+ }
+ @Test @Config(qualifiers="sw540dp-w960dp-h540dp-land-television-notouch")
+ public void airPlayButton(){
+  try(org.robolectric.android.controller.ActivityController<Television> ctrl=Robolectric.buildActivity(Television.class).setup()){
+   Television tv=ctrl.get();
+   tv.airButton().performClick();
+   Intent receiver=org.robolectric.Shadows.shadowOf(tv).getNextStartedActivity();
+   assertEquals(AirReceiver.class.getName(),receiver.getComponent().getClassName());
+  }
+ }
 }

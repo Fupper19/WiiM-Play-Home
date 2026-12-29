@@ -115,6 +115,10 @@ static void flush(void *s){event(s,6,NULL,0,0);}
 static void noop(void *s){}
 static void video(void *s,raop_ntp_t *ntp,video_decode_struct *in){}
 static void video_reset(void *s,reset_type_t r){reset(s);}
+static int no_screen(void *s,video_codec_t codec,unsigned short sw,unsigned short sh,unsigned short x,unsigned short y,unsigned short w,unsigned short h){
+    event(s,7,NULL,0,8);return -1;
+}
+static void conn_reset(void *s,int reason){reset(s);}
 static void format(void *s,unsigned char *ct,unsigned short *spf,bool *screen,bool *media,uint64_t *fmt){
     event(s,7,NULL,0,*ct);
 }
@@ -147,7 +151,7 @@ JNIEXPORT jlong JNICALL METHOD(openNative)(JNIEnv *e,jobject obj,jbyteArray mac,
     cb.cls=s;cb.audio_process=audio;cb.video_process=video;cb.audio_set_volume=vol;
     cb.audio_get_format=format;cb.audio_set_client_volume=initial;cb.audio_flush=flush;
     cb.audio_set_coverart=cover;cb.audio_stop_coverart_rendering=reset;cb.audio_set_metadata=metadata;
-    cb.video_pause=noop;cb.video_resume=noop;cb.conn_feedback=noop;cb.video_reset=video_reset;cb.video_flush=noop;
+    cb.video_set_codec_and_size=no_screen;cb.conn_reset=conn_reset;cb.video_pause=noop;cb.video_resume=noop;cb.conn_feedback=noop;cb.video_reset=video_reset;cb.video_flush=noop;
     s->server=raop_init(&cb);if(!s->server)goto fail;
     const char *path=(*e)->GetStringUTFChars(e,keyfile,NULL);
     int rc=raop_init2(s->server,0,id,path);

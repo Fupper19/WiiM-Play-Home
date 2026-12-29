@@ -4,14 +4,16 @@
 
 *unofficial controller for wiim devices*
 
-**Version 0.16.7 · Unofficial desktop music controller · GPL-3.0-or-later**
+**Version 0.17.1 · Unofficial desktop music controller · GPL-3.0-or-later**
+
+While you listen to radio, the current track’s album cover takes the place of the station logo on Home, in fullscreen and in the mini player. The logo returns when artwork is unavailable. Adjust individual rooms or move their volumes together. Choose a volume step per device, rename a speaker and adjust supported inputs and tone controls. Startup checks for stable Linux releases run at most once a day. You confirm installation.
 
 DLNA playback now continues through the selected folder. Keep the controller running. Use Stop in the app to cancel automatic advance.
 DLNA Previous and Next follow the selected folder in server order, skipping subfolders. The same list works in Home, fullscreen and the mini player.
 DLNA playback displays track or folder art from the server. DLNA and PC music share a switch for online artwork searches using artist and title.
 Fullscreen (F11) now includes Previous, Play/Pause, Next track and Stop below the visualization.
 Local PC playback opens Home with larger covers. Disable optional online artist and title searches for missing covers on the PC music page.
-Choose Bars, Mirror, Waves or Dots. F11 opens fullscreen and Esc closes it. Radio metadata supplies artist and title when available. Missing artwork can be looked up by artist and title using iTunes, MusicBrainz and Cover Art Archive. PC playback also checks DR channel metadata for the current song. Disable online lookup under Radio.
+Choose Bars, Mirror, Waves, Dots, VU Amber or VU Night. F11 opens fullscreen and Esc closes it. Radio metadata supplies artist and title when available. Missing artwork can be looked up by artist and title using iTunes, MusicBrainz and Cover Art Archive. PC playback also checks DR channel metadata for the current song. Disable online lookup under Radio.
 Radio playback opens Home. The spectrum uses the local desktop output monitor during PC playback, including sounds from other apps. No sound is stored or transmitted. WiiM uses a decorative animation.
 In PC mode, volume and mute follow the default desktop output in both directions via pactl. This affects other applications using that output. WiiM volume remains independent.
 Radio includes seven DR logos (2017). Automatic lookup sends built-in station URLs and names to Radio Browser and downloads available images from third-party HTTPS hosts. Disable it on the Radio page. Custom logos take priority. See [credits](CHANGES.md).
@@ -25,10 +27,10 @@ Control WiiM devices and listen to your music on Linux Mint. An independent comm
 
 ## Download and installation
 
-Download [Home Audio Player 0.16.7 for Linux Mint](https://github.com/Fupper19/WiiM-Play-Home/releases/download/v0.16.7/wiimplay-home_0.16.7-1_all.deb). On Linux Mint, close the previous version, double-click `wiimplay-home_0.16.7-1_all.deb` and select Install. Open **Home Audio Player (DEB)** from the application menu. Alternatively, in the download directory:
+Download [Home Audio Player 0.17.1 for Linux Mint](https://github.com/Fupper19/WiiM-Play-Home/releases/download/v0.17.1/wiimplay-home_0.17.1-1_all.deb). On Linux Mint, close the previous version, double-click `wiimplay-home_0.17.1-1_all.deb` and select Install. Open **Home Audio Player (DEB)** from the application menu. Alternatively, in the download directory:
 
 ```bash
-sudo apt install ./wiimplay-home_0.16.7-1_all.deb
+sudo apt install ./wiimplay-home_0.17.1-1_all.deb
 ```
 
 The package contains architecture-independent Python code; dependencies must be available for your distribution and architecture. The main dependencies are Python 3.10+, Tk, Pillow, Mutagen, mpv, iproute2, pulseaudio-utils, NumPy and CA certificates. GTK3/PyGObject and tkdnd are optional for the tray and drag-and-drop. Linux Mint with X11 is the intended environment. Settings and favorites are stored per user. If you also installed the old user-local version, choose the DEB launcher.

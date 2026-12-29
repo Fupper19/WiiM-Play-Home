@@ -10,6 +10,9 @@ final class SpectrumView extends View {
  private final MainActivity a;
  private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
  private final float[] data=new float[44],bars=new float[44];
+ private final AnalogMeters meters=new AnalogMeters();
+ private final float[] levels=new float[2];
+ private long captured;
  private Visualizer visualizer;
  private int session,failed;
  private long last;
@@ -30,19 +33,23 @@ final class SpectrumView extends View {
    session=next;
    visualizer=new Visualizer(next);
    int[] range=Visualizer.getCaptureSizeRange();
+   visualizer.setScalingMode(Visualizer.SCALING_MODE_AS_PLAYED);
    visualizer.setCaptureSize(Math.min(range[1],Math.max(1024,range[0])));
    int result=visualizer.setDataCaptureListener(new Visualizer.OnDataCaptureListener(){
-    public void onWaveFormDataCapture(Visualizer v,byte[] buffer,int rate){}
+    public void onWaveFormDataCapture(Visualizer v,byte[] buffer,int rate){
+     if(v!=visualizer)return;
+     AnalogMeters.measure(buffer,levels);captured=SystemClock.uptimeMillis();invalidate();
+    }
     public void onFftDataCapture(Visualizer v,byte[] buffer,int rate){
      if(v!=visualizer)return;
      VisualMath.spectrum(buffer,data);last=SystemClock.uptimeMillis();invalidate();
     }
-   },Math.min(24000,Visualizer.getMaxCaptureRate()),false,true);
+   },Math.min(24000,Visualizer.getMaxCaptureRate()),true,true);
    if(result!=Visualizer.SUCCESS||visualizer.setEnabled(true)!=Visualizer.SUCCESS)throw new IllegalStateException();
   }catch(RuntimeException|LinkageError error){failed=next;release();}
  }
  void release(){
-  session=0;last=0;
+  session=0;last=captured=0;
   if(visualizer!=null){
    try{visualizer.release();}catch(RuntimeException ignored){}
    visualizer=null;
@@ -53,7 +60,13 @@ final class SpectrumView extends View {
   long now=SystemClock.uptimeMillis();
   boolean live=last!=0&&now-last<650;
   float step=getWidth()/(float)bars.length;
-  int style=a.prefs.getInt("visual",0);float prev=getHeight()/2f;paint.setColor(a.mint);
+  int style=a.prefs.getInt("visual",4);float prev=getHeight()/2f;paint.setColor(a.mint);
+  if(style>=4&&getHeight()>a.dp(32)){
+   meters.draw(c,getWidth(),getHeight(),style,levels,captured!=0&&now-captured<650,a.playing,now,a.tr("DEMO","DEMO","DEMO"));
+   if(a.playing)postInvalidateDelayed(33);
+   return;
+  }
+  if(style>=4)style=1;
   for(int i=0;i<bars.length;i++){
    double t=now/430.0;
    float target=live?data[i]:(float)((.45+.22*Math.sin(i*.61+t*2)+.18*Math.cos(t*3-i*.29)+.12*Math.sin(i*1.1+t))*(.36+.64*Math.sin((i+1)*Math.PI/45)));

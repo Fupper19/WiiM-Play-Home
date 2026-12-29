@@ -1,18 +1,22 @@
-# Home Audio Player for Android 1.4.1
+# Home Audio Player for Android 1.5
 
 [All platforms](../README.md) · [Linux Mint edition](../linux/README.md)
 
-**[Download the Android APK](https://github.com/Fupper19/WiiM-Play-Home/releases/download/android-1.4.1/Home-Audio-Player-Android-1.4.1.apk)** · [Release notes and SHA-256](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/android-1.4.1)
+**[Download the Android APK](https://github.com/Fupper19/WiiM-Play-Home/releases/download/android-1.5/Home-Audio-Player-Android-1.5.apk)** · [Release notes and SHA-256](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/android-1.5)
 
 Play radio, local tracks and DLNA libraries on your phone, tablet, WiiM or compatible DLNA and Google Cast receivers. Connect to the same Wi-Fi and select **Output → Find devices**. You can also enter a WiiM's local IPv4 address.
 
 - 51 built-in stations, Radio Browser search, custom streams and favorites
-- Radio logos, track information, album covers, four visualizers and full-screen controls
+- Radio logos, track information, album covers, six visualizers and full-screen controls
 - Automatic queue advance, repeat, shuffle and playback transfer where the receiver supports seeking
 - WiiM Mini discovery, WiiM multiroom, equalizer and sleep timer
 - Danish, English and German interfaces with light, dark and automatic themes
 
-Requires Android 8.0 or later. This release uses the tested 1.4.1 Beta 2 APK with its original app label, package ID and debug signature. If you already use 1.4.1 Beta 2, no reinstall is needed.
+Requires Android 8.0 or later. Install 1.5 manually alongside 1.4.1. The new package uses a persistent signing key and has separate settings. If you already tested 1.5, the APK is identical.
+
+## New in 1.5
+
+Control each room or change the volume of the whole group while preserving relative levels. View device information and choose input and volume step. Select Amber or Night analog meters. LIVE uses local playback data when available. DEMO animates the needles for remote playback. The app checks for stable Android updates at startup at most once a day, verifies the APK and asks you to confirm installation.
 
 ## New in 1.4.1
 
@@ -31,7 +35,7 @@ Use a trusted local network. The WiiM controller accepts self-signed certificate
 
 ## Build and release history
 
-Build: JDK 17, Android SDK 35, Gradle 8.9, run gradle :app:assembleDebug in android/. GitHub Actions uploads the debug-signed APK for testing. Debug keys may change across builds; uninstalling the previous debug APK may be needed. No production signing key is stored in this repository.
+Use JDK 17, Android SDK 35 and Gradle 8.9. Run `gradle :app:testDebugUnitTest :app:assembleRelease` in `android/`. The Actions artifact is unsigned. Use the signed APK from the release for installation. The private key stays outside the repository.
 
 Original WiiM Play: Scott Shumate (ShumaTech), copyright © 2024 ShumaTech, https://github.com/shumatech/wiimplay. Further development: HDUUS in collaboration with ChatGPT. GPL-3.0-or-later: https://www.gnu.org/licenses/gpl-3.0.html. This is not an official WiiM/Linkplay product.
 

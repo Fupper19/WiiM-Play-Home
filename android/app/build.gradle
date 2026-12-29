@@ -3,11 +3,11 @@ android {
  namespace 'dk.hduus.homeaudio'
  compileSdk 35
  defaultConfig {
-  applicationId 'dk.hduus.homeaudio.beta1412'
+  applicationId 'dk.hduus.homeaudio.mobile'
   minSdk 26
   targetSdk 34
-  versionCode 18
-  versionName '1.4.1-beta2'
+  versionCode 15000
+  versionName '1.5'
  }
  compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }

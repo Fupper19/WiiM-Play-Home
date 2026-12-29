@@ -4,14 +4,22 @@ Choose the edition for your device.
 
 | Platform | Version | Download and documentation |
 | --- | --- | --- |
-| [Android](android/) | 1.4.1 | **[Download the Android APK](https://github.com/Fupper19/WiiM-Play-Home/releases/download/android-1.4.1/Home-Audio-Player-Android-1.4.1.apk)** · [Installation](android/README.md) |
-| [Google TV](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/google-tv-1.0) | 1.0 | **[Download the Google TV APK](https://github.com/Fupper19/WiiM-Play-Home/releases/download/google-tv-1.0/Home-Audio-Player-Google-TV-1.0.apk)** · [TV source code](https://github.com/Fupper19/WiiM-Play-Home/tree/google-tv-1.0/android) |
-| [Linux Mint](linux/) | 0.16.7 | **[Download the Linux DEB](https://github.com/Fupper19/WiiM-Play-Home/releases/download/v0.16.7/wiimplay-home_0.16.7-1_all.deb)** · [Dansk vejledning](linux/README-DANSK.md) · [Changes](linux/CHANGES.md) |
+| [Android](android/) | 1.5 | **[Download the Android APK](https://github.com/Fupper19/WiiM-Play-Home/releases/download/android-1.5/Home-Audio-Player-Android-1.5.apk)** · [Installation](android/README.md) |
+| [Google TV](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/google-tv-1.1) | 1.1 | **[Download the Google TV APK](https://github.com/Fupper19/WiiM-Play-Home/releases/download/google-tv-1.1/Home-Audio-Player-Google-TV-1.1.apk)** · [TV source code](https://github.com/Fupper19/WiiM-Play-Home/tree/google-tv-1.1/android) |
+| [Linux Mint](linux/) | 0.17.1 | **[Download the Linux DEB](https://github.com/Fupper19/WiiM-Play-Home/releases/download/v0.17.1/wiimplay-home_0.17.1-1_all.deb)** · [Dansk vejledning](linux/README-DANSK.md) · [Changes](linux/CHANGES.md) |
+
+[Nyt i Android 1.5](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/android-1.5) · [Nyt i Linux 0.17.1](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/v0.17.1) · [Nyt i Google TV 1.1](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/google-tv-1.1)
+
+**Android 1.5** installs alongside 1.4.1 with separate settings. **Linux 0.17.1** upgrades the existing DEB installation. If you already tested these versions, you have the released files.
 
 ## Download counters / Downloadtællere
 
 | File / Fil | Downloads |
 | --- | --- |
+| Google TV 1.1 (APK) | [![Google TV APK downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/google-tv-1.1/Home-Audio-Player-Google-TV-1.1.apk?label=TV%20APK&color=2e9f80)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/google-tv-1.1) |
+| Linux Mint 0.17.1 (DEB) | [![Linux DEB downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/v0.17.1/wiimplay-home_0.17.1-1_all.deb?label=DEB&color=2e9f80)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/v0.17.1) |
+| Linux 0.17.1 (complete ZIP) | [![Linux ZIP downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/v0.17.1/Home-Audio-Player-0.17.1-GitHub.zip?label=ZIP&color=2e9f80)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/v0.17.1) |
+| Android 1.5 (APK) | [![Android APK downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/android-1.5/Home-Audio-Player-Android-1.5.apk?label=APK&color=2e9f80)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/android-1.5) |
 | Google TV 1.0 (APK) | [![Google TV APK downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/google-tv-1.0/Home-Audio-Player-Google-TV-1.0.apk?label=TV%20APK&color=2e9f80)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/google-tv-1.0) |
 | Linux Mint 0.16.7 (DEB) | [![Linux DEB downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/v0.16.7/wiimplay-home_0.16.7-1_all.deb?label=DEB&color=2e9f80)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/v0.16.7) |
 | Linux 0.16.7 (complete ZIP) | [![Linux ZIP downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/v0.16.7/Home-Audio-Player-0.16.7-GitHub.zip?label=ZIP&color=2e9f80)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/v0.16.7) |

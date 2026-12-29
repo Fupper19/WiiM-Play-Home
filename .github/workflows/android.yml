@@ -1,4 +1,4 @@
-name: Android APK
+name: Android 1.5 APK
 on:
   workflow_dispatch:
   push:
@@ -35,41 +35,20 @@ jobs:
         with:
           path: ~/.m2/repository/org/robolectric/android-all-instrumented
           key: robolectric-4.14.1-sdk34-35-i7
-      - name: Build debug APK
+      - name: Build and test Android APK
         working-directory: android
         run: |
           export ROBOLECTRIC_REPO=https://maven-central.storage-download.googleapis.com/maven2
-          if ! gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug; then
+          if ! gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease; then
             grep -q 'Failed to fetch maven artifact' app/build/test-results/testDebugUnitTest/*.xml || exit 1
             unset ROBOLECTRIC_REPO
-            gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+            gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
           fi
       - name: Verify signature
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify android/app/build/outputs/apk/debug/app-debug.apk
-      - name: Name APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk Home-Audio-Player-Android-1.4.1-beta2.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Home-Audio-Player-Android
-          path: Home-Audio-Player-Android-1.4.1-beta2.apk
+          name: Android-unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
-  publish:
-    needs: build
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      actions: read
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: Home-Audio-Player-Android
-      - name: Publish verified APKs
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          for f in *.apk; do "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$f"; done
-          sha256sum *.apk > SHA256SUMS
-          gh release create android-1.4.1-beta2 --target "$GITHUB_SHA" --prerelease --title "Home Audio Player · Android 1.4.1 Beta 2" --notes "Send music artwork and track information to compatible network players. Separate debug-signed APK." *.apk SHA256SUMS

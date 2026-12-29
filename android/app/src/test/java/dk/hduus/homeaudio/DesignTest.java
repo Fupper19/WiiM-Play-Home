@@ -110,4 +110,29 @@ public class DesignTest {
    }finally{c.destroy();}
   }
  }
+ @Test public void stableAndroidOnly()throws Exception{
+  String name="Home-Audio-Player-Android-1.10.apk";
+  org.json.JSONObject asset=new org.json.JSONObject().put("name",name).put("size",300).put("browser_download_url",MobileUpdates.BASE+"android-1.10/"+name);
+  org.json.JSONObject r=new org.json.JSONObject().put("tag_name","android-1.10").put("assets",new org.json.JSONArray().put(asset));
+  org.json.JSONArray list=new org.json.JSONArray().put(r);
+  assertEquals(name,MobileUpdates.latest(list,MobileUpdates.version("android-1.9")).file);
+  assertNull(MobileUpdates.latest(list,MobileUpdates.version("android-1.10")));
+  r.put("prerelease",true);assertNull(MobileUpdates.latest(list,0));
+  assertEquals(-1,MobileUpdates.version("google-tv-3.0"));
+  String hash=String.format("%064d",1);
+  assertEquals(hash,MobileUpdates.checksum(hash+"  "+name,name));
+ }
+ @Test public void relativeVolume(){
+  assertEquals(20,MainActivity.shiftLevel(50,-5)-MainActivity.shiftLevel(30,-5));
+  assertEquals(0,MainActivity.shiftLevel(3,-10));assertEquals(100,MainActivity.shiftLevel(96,10));
+ }
+ @Test public void meters(){
+  float[] pair=new float[2];
+  AnalogMeters.measure(new byte[]{-128,-128},pair);assertEquals(0,pair[1],.001);
+  AnalogMeters.measure(new byte[]{-128,0},pair);assertEquals(.707,pair[0],.001);assertEquals(1,pair[1],.001);
+  assertTrue(AnalogMeters.angle(-6)<AnalogMeters.angle(0));
+  AnalogMeters m=new AnalogMeters();
+  android.graphics.Canvas c=new android.graphics.Canvas(android.graphics.Bitmap.createBitmap(800,220,android.graphics.Bitmap.Config.ARGB_8888));
+  for(int s=4;s<=5;s++)m.draw(c,800,220,s,pair,true,true,2000,"DEMO");
+ }
 }

@@ -178,7 +178,7 @@ default:return 0;}}
  android.graphics.drawable.Drawable art=artImage.getDrawable();
  accent(art instanceof android.graphics.drawable.BitmapDrawable?((android.graphics.drawable.BitmapDrawable)art).getBitmap():null);
  }if(mini!=null)mini.setText((playing?"▶  ":"Ⅱ  ")+title.getText());}
- void about(){new AlertDialog.Builder(this).setTitle("Home Audio Player TV 1.0 Beta 1").setMessage("unofficial controller for wiim devices\n\n"+tr("Udviklet af HDUUS i samarbejde med ChatGPT","Developed by HDUUS with ChatGPT","Entwickelt von HDUUS mit ChatGPT")+"\nGPL v3+").setPositiveButton("OK",null).show();}
+ void about(){new AlertDialog.Builder(this).setTitle("Home Audio Player TV 1.1").setMessage("unofficial controller for wiim devices\n\n"+tr("Udviklet af HDUUS i samarbejde med ChatGPT","Developed by HDUUS with ChatGPT","Entwickelt von HDUUS mit ChatGPT")+"\nGPL v3+").setPositiveButton("OK",null).show();}
  @Override public void onCreate(Bundle b){super.onCreate(b);
   television=tvMode();
   audio=(AudioManager)getSystemService(AUDIO_SERVICE);setVolumeControlStream(AudioManager.STREAM_MUSIC);
@@ -278,42 +278,8 @@ default:return 0;}}
   });
   // Only reconnect after a fresh probe, never from a cached IP alone.
  }
- void checkUpdates(boolean manual){
-  if(television)return;
-  long now=System.currentTimeMillis();
-  if(!manual&&now-prefs.getLong("checked",0)<86400000L)return;
-  String repo="Fupper19/WiiM-Play-Home";
-  background.execute(()->{
-   try{
-    URL url=new URL("https://api.github.com/repos/"+repo+"/releases?per_page=30");
-    HttpURLConnection conn=(HttpURLConnection)url.openConnection();
-    conn.setConnectTimeout(5000);conn.setReadTimeout(6000);conn.setRequestProperty("User-Agent","HomeAudioPlayer-Android");
-    StringBuilder result=new StringBuilder();
-    try(Reader in=new InputStreamReader(conn.getInputStream(),"UTF-8")){
-     char[] buf=new char[4096];int n;
-     while((n=in.read(buf))!=-1){result.append(buf,0,n);if(result.length()>3000000)throw new IOException();}
-    }finally{conn.disconnect();}
-    org.json.JSONArray items=new org.json.JSONArray(result.toString());
-    String newest="android-"+getPackageManager().getPackageInfo(getPackageName(),0).versionName;
-    boolean available=false;
-    for(int i=0;i<items.length();i++){
-     JSONObject item=items.getJSONObject(i);
-     String tag=item.optString("tag_name");
-     if(item.optBoolean("draft")||PlayerTools.version(tag)<=PlayerTools.version(newest))continue;
-     org.json.JSONArray assets=item.optJSONArray("assets");
-     if(assets!=null)for(int k=0;k<assets.length();k++)if(assets.getJSONObject(k).optString("name").endsWith(".apk")){
-      newest=tag;available=true;break;
-     }
-    }
-    prefs.edit().putLong("checked",now).apply();
-    String tag=newest;
-    if(available)ui(()->new AlertDialog.Builder(this).setTitle(tr("Ny version","New version","Neue Version")).setMessage(tag)
-     .setPositiveButton("GitHub",(d,w)->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/"+repo+"/releases/tag/"+tag))))
-     .setNegativeButton(tr("Senere","Later","Später"),null).show());
-    else if(manual)notice(tr("Du har nyeste version","You are up to date","App ist aktuell"));
-   }catch(Exception e){if(manual)notice(tr("GitHub kunne ikke kontaktes","GitHub unavailable","GitHub nicht erreichbar"));}
-  });
- }
+ final TvUpdates updates=new TvUpdates(this);
+ void checkUpdates(boolean manual){updates.check(manual);}
  final ExecutorService background=Executors.newFixedThreadPool(3);
  final ArrayList<Uri> library=new ArrayList<>();
  final Map<Uri,String> labels=new HashMap<>();
@@ -582,6 +548,7 @@ default:return 0;}}
    }catch(Exception e){notice(tr("Vælg gruppens hovedenhed","Select group leader","Hauptgerät wählen"));}
   });
  }
+ static int shiftLevel(int level,int delta){return Math.max(0,Math.min(100,level+delta));}
  void showMixer(String leader,Map<String,Integer> levels,boolean partial){
   LinearLayout box=column();box.setPadding(dp(18),0,dp(18),0);
   AlertDialog dialog=new AlertDialog.Builder(this).create();
@@ -589,6 +556,7 @@ default:return 0;}}
   if(partial)box.addView(text(tr("Nogle rum er utilgængelige","Some rooms are unavailable","Einige Räume nicht erreichbar"),14,muted));
   List<String> keys=new ArrayList<>(levels.keySet());
   if(keys.size()>1)keys.add(0,"");
+  final int[] groupLevel={Collections.max(levels.values())};
   for(String key:keys){
    String label=key.isEmpty()?tr("Fælles","Group","Gruppe"):device(key);
    TextView value=text("",15,ink);
@@ -599,35 +567,41 @@ default:return 0;}}
     edit.setContentDescription(tr("Højttaler og lyd","Speaker and sound","Lautsprecher und Klang")+" · "+label);
     line.addView(edit,new LinearLayout.LayoutParams(dp(48),dp(48)));box.addView(line);
    }
-   SeekBar bar=new SeekBar(this);bar.setMax(100);sliders.put(key,bar);
+   SeekBar bar=new SeekBar(this);bar.setMax(100);focusRing(bar);bar.setKeyProgressIncrement(prefs.getInt("volumeStep:"+(key.isEmpty()?leader:key),2));sliders.put(key,bar);
    int initial=key.isEmpty()?Collections.max(levels.values()):levels.get(key);
    bar.setProgress(initial);value.setText(label+"  "+initial+" %");box.addView(bar);
    bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
     public void onStartTrackingTouch(SeekBar b){}
     public void onProgressChanged(SeekBar b,int v,boolean user){
      value.setText(label+"  "+v+" %");
-     if(user&&key.isEmpty())for(String a:levels.keySet())sliders.get(a).setProgress(v);
+     if(user&&key.isEmpty()){
+      int delta=v-groupLevel[0];
+      for(String a:levels.keySet())sliders.get(a).setProgress(shiftLevel(sliders.get(a).getProgress(),delta));
+      groupLevel[0]=v;
+     }
+     if(user&&television&&!b.isPressed())onStopTrackingTouch(b);
     }
     public void onStopTrackingTouch(SeekBar b){
      int v=b.getProgress();
      for(String a:levels.keySet())if(key.isEmpty()||key.equals(a)){
-      levels.put(a,v);
+      int target=sliders.get(a).getProgress();if(target==levels.get(a))continue;
+      levels.put(a,target);
       worker.execute(()->{
        try{
         boolean ok=false;
-        try{ok=accepted(request(leader,schemes.getOrDefault(leader,"https"),Speaker.volume(leader,a,v)));}catch(Exception ignored){}
+        try{ok=accepted(request(leader,schemes.getOrDefault(leader,"https"),Speaker.volume(leader,a,target)));}catch(Exception ignored){}
         if(!ok&&!leader.equals(a)&&probe(a))
-         ok=accepted(request(a,schemes.get(a),Speaker.volume(a,a,v)));
+         ok=accepted(request(a,schemes.get(a),Speaker.volume(a,a,target)));
         if(!ok)throw new IOException();
        }catch(Exception e){notice(device(a)+" · "+tr("Lydstyrke afvist","Volume rejected","Lautstärke abgelehnt"));}
       });
      }
-     if(sliders.containsKey(""))sliders.get("").setProgress(Collections.max(levels.values()));
+     if(sliders.containsKey("")){groupLevel[0]=Collections.max(levels.values());sliders.get("").setProgress(groupLevel[0]);}
     }
    });
   }
   ScrollView sc=new ScrollView(this);sc.addView(box);
-  dialog.setTitle("Multiroom");dialog.setView(sc);
+  dialog.setTitle(tr("Multirum · fælles lyd bevarer forskellen","Rooms · relative volume","Räume · relative Lautstärke"));dialog.setView(sc);
   dialog.setButton(DialogInterface.BUTTON_NEUTRAL,tr("Gruppér","Group","Gruppieren"),(d,w)->rooms());
   dialog.setButton(DialogInterface.BUTTON_POSITIVE,"OK",(d,w)->d.dismiss());dialog.show();
  }
@@ -684,14 +658,15 @@ default:return 0;}}
   seek.setProgressTintList(tint);seek.setThumbTintList(tint);
  }
  void loadCover(Uri uri){pictures.file(uri);}
- String[] styles(){return new String[]{tr("Søjler","Bars","Balken"),tr("Spejl","Mirror","Spiegel"),tr("Bølger","Waves","Wellen"),tr("Prikker","Dots","Punkte")};}
- Button visuals(){return button("≋  "+styles()[prefs.getInt("visual",0)],()->new AlertDialog.Builder(this).setTitle(tr("Lydgrafik","Visualizer","Visualisierung")).setSingleChoiceItems(styles(),prefs.getInt("visual",0),(d,w)->{
+ String[] styles(){return new String[]{tr("Søjler","Bars","Balken"),tr("Spejl","Mirror","Spiegel"),tr("Bølger","Waves","Wellen"),tr("Prikker","Dots","Punkte"),tr("VU · Rav","VU · Amber","VU · Bernstein"),tr("VU · Nat","VU · Night","VU · Nacht")};}
+ Button visuals(){return button("≋  "+styles()[prefs.getInt("visual",4)],()->new AlertDialog.Builder(this).setTitle(tr("Lydgrafik","Visualizer","Visualisierung")).setSingleChoiceItems(styles(),prefs.getInt("visual",4),(d,w)->{
   prefs.edit().putInt("visual",w).apply();d.dismiss();if(page.equals("home"))home();else settings();
  }).show());}
  SeekBar level;
  void volumeDialog(){
   boolean local=ip.isEmpty();String dest=ip;
   SeekBar bar=new SeekBar(this);level=bar;bar.setMax(local?audio.getStreamMaxVolume(3):100);
+  if(!local)bar.setKeyProgressIncrement(prefs.getInt("volumeStep:"+dest,2));
   updateVolume();
   bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
    public void onStartTrackingTouch(SeekBar b){}
@@ -761,7 +736,7 @@ default:return 0;}}
   finishAndRemoveTask();
  }
  @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus&&full)immersive(true);}
- @Override protected void onResume(){super.onResume();foregroundUI=true;}
+ @Override protected void onResume(){super.onResume();foregroundUI=true;updates.install(false);}
  @Override protected void onPause(){foregroundUI=false;if(wave!=null)wave.release();super.onPause();}
  void design(){
   body.addView(text(tr("Farver","Colors","Farben"),18,ink));
@@ -809,6 +784,7 @@ default:return 0;}}
   boolean side=available>=590||available>=500&&config.screenHeightDp<480;
   int size=dp(VisualMath.cover(available,config.screenHeightDp,side,full));
   if(television)size=dp(Math.max(180,Math.min((config.screenWidthDp-(full?72:236))*44/100,config.screenHeightDp-(full?118:190))));
+  if(full&&prefs.getInt("visual",4)>=4)size=Math.min(size,dp(config.screenWidthDp*32/100));
   FrameLayout artwork=new FrameLayout(this);
   for(View view:new View[]{cover,artImage}){
    if(view.getParent()!=null)((ViewGroup)view.getParent()).removeView(view);
@@ -828,7 +804,8 @@ default:return 0;}}
   attach(deck,title,new LinearLayout.LayoutParams(-1,-2));timeline(deck);tintSeek();
   attach(deck,status,new LinearLayout.LayoutParams(-1,-2));
   wave.setVisibility(prefs.getInt("spectrum",0)==2?View.GONE:View.VISIBLE);
-  attach(deck,wave,new LinearLayout.LayoutParams(-1,dp(full?66:44)));
+  boolean analog=prefs.getInt("visual",4)>=4;
+  attach(deck,wave,new LinearLayout.LayoutParams(-1,dp(analog?(full?155:118):(full?66:44))));
   LinearLayout controls=row();
   weighted(controls,button("│◀",()->step(-1)));
   playButton=button("▶ / Ⅱ",this::toggle);playButton.setBackground(shape(mint,24));playButton.setTextColor(bg);
@@ -960,24 +937,69 @@ default:return 0;}}
   });
  }
  void rooms(){
-  if(ip.isEmpty()||Renderer.other(ip)){Toast.makeText(this,tr("Vælg først en WiiM som hovedenhed","Select a WiiM leader first","Zuerst ein WiiM-Hauptgerät wählen"),Toast.LENGTH_LONG).show();outputsForLeader();return;}
+  if(ip.isEmpty()||Renderer.other(ip)){outputsForLeader();return;}
   String leader=ip;
-  List<String> others=new ArrayList<>(devices);others.remove(leader);
+  worker.execute(()->{
+   try{
+    Set<String> members=members(leader);
+    ui(()->{if(leader.equals(ip))manageRooms(leader,members);});
+   }catch(Exception e){notice(tr("Kan ikke læse gruppen. Vælg hovedenheden.","Select the group leader","Hauptgerät auswählen"));}
+  });
+ }
+ Set<String> members(String leader)throws Exception{
+  JSONObject g=new JSONObject(request(leader,schemes.getOrDefault(leader,"https"),"multiroom:getSlaveList"));
+  org.json.JSONArray list=g.optJSONArray("slave_list");
+  if(list==null&&g.optInt("slaves",-1)!=0)throw new IOException();
+  Set<String> result=new LinkedHashSet<>();
+  for(int i=0;list!=null&&i<list.length();i++){
+   JSONObject m=list.getJSONObject(i);
+   String address=m.optString("ip");
+   if(!privateIp(address)||leader.equals(address))continue;
+   result.add(address);
+   if(!m.optString("name").isEmpty())names.put(address,m.optString("name"));
+  }
+  return result;
+ }
+ void manageRooms(String leader,Set<String> members){
+  List<String> targets=new ArrayList<>(members);
+  for(String d:devices)if(!leader.equals(d)&&privateIp(d)&&!members.contains(d))targets.add(d);
   List<String> labels=new ArrayList<>();
-  for(String a:others)labels.add("＋  "+device(a));
+  labels.add(tr("Lydstyrke i hvert rum","Room volumes","Raumlautstärke"));
+  labels.add(tr("Indstil hovedenhed","Leader settings","Hauptgerät einstellen"));
+  for(String target:targets)labels.add((members.contains(target)?tr("− Fjern  ","− Remove  ","− Entfernen  "):tr("+ Tilføj  ","+ Add  ","+ Hinzufügen  "))+device(target));
   labels.add(tr("Forlad eller opløs gruppe","Leave or dissolve group","Gruppe verlassen oder auflösen"));
-  new AlertDialog.Builder(this).setTitle(tr("Multirum · ","Multiroom · ","Multiroom · ")+device(leader)).setItems(labels.toArray(new String[0]),(d,w)->{
-   boolean leave=w==others.size();
-   String target=leave?leader:others.get(w);
-   String cmd=leave?"multiroom:Ungroup":Room.join(leader,ids.get(leader));
-   worker.execute(()->{
-    try{
-     String r=request(target,schemes.getOrDefault(target,"https"),cmd);
-     boolean ok=r.equalsIgnoreCase("OK")||r.replace(" ","").contains("\"status\":\"OK\"");
-     notice(ok?tr("Gruppekommando accepteret","Group command accepted","Gruppenbefehl akzeptiert"):tr("Gruppekommando afvist","Group command rejected","Gruppenbefehl abgelehnt"));
-    }catch(Exception e){notice(tr("Enheden svarer ikke","Device not responding","Gerät antwortet nicht"));}
-   });
-  }).setNeutralButton(tr("Find afspillere","Find players","Geräte suchen"),(d,w)->discover()).show();
+  new AlertDialog.Builder(this).setTitle(tr("Multirum","Multiroom","Multiroom")+" · "+names.getOrDefault(leader,leader)+" · "+(1+members.size()))
+   .setItems(labels.toArray(new String[0]),(d,w)->{
+    if(!ip.equals(leader))return;
+    if(w==0){mixer();return;}
+    if(w==1){speakers.open(leader);return;}
+    if(w==targets.size()+2){
+     new AlertDialog.Builder(this).setTitle(labels.get(w)+"?").setNegativeButton(android.R.string.cancel,null)
+      .setPositiveButton("OK",(dd,ww)->changeGroup(leader,leader,false)).show();
+    }else changeGroup(leader,targets.get(w-2),members.contains(targets.get(w-2)));
+   }).setNeutralButton(tr("Søg igen","Rescan","Erneut suchen"),(d,w)->discover()).show();
+ }
+ void changeGroup(String leader,String target,boolean remove){
+  boolean all=target.equals(leader);
+  worker.execute(()->{
+   try{
+    String address=remove||all?leader:target;
+    String cmd=all?"multiroom:Ungroup":remove?"multiroom:SlaveKickout:"+target:Room.join(leader,ids.get(leader));
+    if(!accepted(request(address,schemes.getOrDefault(address,"https"),cmd)))throw new IOException();
+    Set<String> result=Collections.emptySet();
+    for(int i=0;i<3;i++){
+     Thread.sleep(650);
+     result=members(leader);
+     if(all?result.isEmpty():result.contains(target)!=remove)break;
+    }
+    Set<String> confirmed=result;
+    boolean success=all?result.isEmpty():result.contains(target)!=remove;
+    ui(()->{if(ip.equals(leader)){
+     if(!success)notice(tr("Ændringen kunne ikke bekræftes","Change not confirmed","Änderung nicht bestätigt"));
+     manageRooms(leader,confirmed);
+    }});
+   }catch(Exception e){notice(tr("Gruppen kunne ikke ændres","Group change failed","Gruppe nicht geändert"));}
+  });
  }
  void outputsForLeader(){
   if(devices.isEmpty()){discover();return;}
@@ -1113,15 +1135,19 @@ default:return 0;}}
  }
  void settings(){reset("settings");body.addView(text(tr("Indstillinger","Settings","Einstellungen"),26,ink));option("language",tr("Sprog","Language","Sprache"),language,new String[]{"Dansk","English","Deutsch"});
  option("theme",tr("Tema","Theme","Design"),theme,new String[]{tr("Automatisk","Automatic","Automatisch"),tr("Lyst","Light","Hell"),tr("Mørkt","Dark","Dunkel")});
+ body.addView(button(tr("Automatisk tjek for TV-opdateringer","Check for TV updates automatically","TV-Updates automatisch prüfen")+(prefs.getBoolean("tvUpdates",true)?"  ✓":"  ×"),()->{
+  prefs.edit().putBoolean("tvUpdates",!prefs.getBoolean("tvUpdates",true)).apply();settings();
+ }));
  design();
  body.addView(visuals());
+ body.addView(text(tr("VU · LIVE følger TV-appens lyd. DEMO er en animation, også ved netværksafspilning.","LIVE uses app audio. DEMO is animated, including remote playback.","LIVE nutzt App-Ton. DEMO ist animiert, auch bei Netzwerkgeräten."),14,muted));
  body.addView(button("Radio Browser · "+tr("Automatiske logoer","Automatic logos","Automatische Logos")+(prefs.getBoolean("logos",true)?"  ✓":"  ×"),()->{prefs.edit().putBoolean("logos",!prefs.getBoolean("logos",true)).apply();settings();}));
  body.addView(button(tr("Onlinecovers og DR-info","Online covers and DR info","Online-Cover und DR-Info")+(pictures.enabled()?"  ✓":"  ×"),()->{
   prefs.edit().putBoolean("onlineArt",!pictures.enabled()).apply();refreshArt();if(index>=0&&playback!=null)loadCover(playback.source);settings();
  }));
  body.addView(text(tr("Kunstner og titel bruges til covers hos Apple og MusicBrainz.","Artist and title are used to find covers on Apple and MusicBrainz.","Interpret und Titel für Cover bei Apple und MusicBrainz."),12,muted));
  body.addView(button(tr("WiiM · Højttaler og lyd","WiiM · Speaker and sound","WiiM · Lautsprecher und Klang"),()->{if(Renderer.other(ip))volumeDialog();else speakers.open(ip);}));
- body.addView(button(tr("Multirum","Multiroom","Multiroom"),this::rooms));body.addView(button(tr("Vælg lydudgang","Choose output","Audioausgabe wählen"),this::outputs));body.addView(button(tr("Find afspillere","Find players","Geräte suchen"),this::discover));body.addView(button(tr("IP-adresse","IP address","IP-Adresse"),this::manual));if(!television)body.addView(button(tr("Søg efter opdateringer","Check for updates","Nach Updates suchen"),()->checkUpdates(true)));body.addView(button("Equalizer",this::profiles));body.addView(button(tr("Om Home Audio Player","About Home Audio Player","Über Home Audio Player"),this::about));attach(body,status,new LinearLayout.LayoutParams(-1,-2));body.addView(text(tr("Udviklet af HDUUS i samarbejde med ChatGPT","Developed by HDUUS with ChatGPT","Entwickelt von HDUUS mit ChatGPT"),13,muted));}
+ body.addView(button(tr("Multirum","Multiroom","Multiroom"),this::rooms));body.addView(button(tr("Vælg lydudgang","Choose output","Audioausgabe wählen"),this::outputs));body.addView(button(tr("Find afspillere","Find players","Geräte suchen"),this::discover));body.addView(button(tr("IP-adresse","IP address","IP-Adresse"),this::manual));body.addView(button(tr("Søg efter opdateringer","Check for updates","Nach Updates suchen"),()->checkUpdates(true)));body.addView(button("Equalizer",this::profiles));body.addView(button(tr("Om Home Audio Player","About Home Audio Player","Über Home Audio Player"),this::about));attach(body,status,new LinearLayout.LayoutParams(-1,-2));body.addView(text(tr("Udviklet af HDUUS i samarbejde med ChatGPT","Developed by HDUUS with ChatGPT","Entwickelt von HDUUS mit ChatGPT"),13,muted));}
  final Runnable poll=new Runnable(){public void run(){if(disposed)return;retryConnection();if(!ip.isEmpty()&&!remotePoll){remotePoll=true;String a=ip;worker.execute(()->{try{JSONObject j=new JSONObject(request(a,schemes.getOrDefault(a,"https"),"getPlayerStatus"));String s=j.optString("status","").toLowerCase(Locale.ROOT);ui(()->{if(ip.equals(a)){failures=0;source=Renderer.other(a)?outputType():Speaker.source(j.optString("mode"));
  if("stop".equals(s)||"0".equals(j.optString("mode")))source=tr("Inaktiv","Idle","Inaktiv");
  else if(source.isEmpty())source=tr("Ukendt kilde","Unknown source","Unbekannte Quelle");

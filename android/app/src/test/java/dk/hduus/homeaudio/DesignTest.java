@@ -138,4 +138,29 @@ public class DesignTest {
    a.onBackPressed();assertEquals("home",a.page);
   }
  }
+ @Test public void stableTvOnly()throws Exception{
+  String name="Home-Audio-Player-Google-TV-1.10.apk";
+  org.json.JSONObject asset=new org.json.JSONObject().put("name",name).put("size",300).put("browser_download_url",TvUpdates.BASE+"google-tv-1.10/"+name);
+  org.json.JSONObject r=new org.json.JSONObject().put("tag_name","google-tv-1.10").put("assets",new org.json.JSONArray().put(asset));
+  org.json.JSONArray list=new org.json.JSONArray().put(r);
+  assertEquals(name,TvUpdates.latest(list,TvUpdates.version("google-tv-1.9")).file);
+  assertNull(TvUpdates.latest(list,TvUpdates.version("google-tv-1.10")));
+  r.put("prerelease",true);assertNull(TvUpdates.latest(list,0));
+  assertEquals(-1,TvUpdates.version("android-3.0"));
+  String hash=String.format("%064d",1);
+  assertEquals(hash,TvUpdates.checksum(hash+"  "+name,name));
+ }
+ @Test public void relativeVolume(){
+  assertEquals(20,MainActivity.shiftLevel(50,-5)-MainActivity.shiftLevel(30,-5));
+  assertEquals(0,MainActivity.shiftLevel(3,-10));assertEquals(100,MainActivity.shiftLevel(96,10));
+ }
+ @Test public void meters(){
+  float[] pair=new float[2];
+  AnalogMeters.measure(new byte[]{-128,-128},pair);assertEquals(0,pair[1],.001);
+  AnalogMeters.measure(new byte[]{-128,0},pair);assertEquals(.707,pair[0],.001);assertEquals(1,pair[1],.001);
+  assertTrue(AnalogMeters.angle(-6)<AnalogMeters.angle(0));
+  AnalogMeters m=new AnalogMeters();
+  android.graphics.Canvas c=new android.graphics.Canvas(android.graphics.Bitmap.createBitmap(800,220,android.graphics.Bitmap.Config.ARGB_8888));
+  for(int s=4;s<=5;s++)m.draw(c,800,220,s,pair,true,true,2000,"DEMO");
+ }
 }

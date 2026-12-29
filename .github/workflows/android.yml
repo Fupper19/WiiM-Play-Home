@@ -35,14 +35,14 @@ jobs:
         with:
           path: ~/.m2/repository/org/robolectric/android-all-instrumented
           key: robolectric-4.14.1-sdk34-35-i7
-      - name: Build debug APK
+      - name: Build and test TV APK
         working-directory: android
         run: |
           export ROBOLECTRIC_REPO=https://maven-central.storage-download.googleapis.com/maven2
-          if ! gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug; then
+          if ! gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease; then
             grep -q 'Failed to fetch maven artifact' app/build/test-results/testDebugUnitTest/*.xml || exit 1
             unset ROBOLECTRIC_REPO
-            gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+            gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
           fi
       - name: Verify signature
         run: |
@@ -53,10 +53,15 @@ jobs:
           grep -F 'android.software.leanback' /tmp/tv-badging
           grep -F "uses-feature-not-required: name='android.hardware.touchscreen'" /tmp/tv-badging
           unzip -Z1 "$APK" | grep 'tv_banner.png'
-      - name: Name APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk Home-Audio-Player-Google-TV-1.0-beta1.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Home-Audio-Player-Google-TV
-          path: Home-Audio-Player-Google-TV-1.0-beta1.apk
+          name: Google-TV-unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
+      - name: Prepare Android signing tool for offline signing
+        run: cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" apksigner.jar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Android-signing-tool
+          path: apksigner.jar
+          retention-days: 1

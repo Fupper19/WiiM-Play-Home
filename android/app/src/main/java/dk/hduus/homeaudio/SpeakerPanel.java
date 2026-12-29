@@ -23,16 +23,53 @@ final class SpeakerPanel {
  }
  void open(String ip){
   if(ip.isEmpty()){a.outputs();return;}
-  new AlertDialog.Builder(a).setTitle(a.device(ip)).setItems(new String[]{rename(),sound()},(d,w)->{
+  new AlertDialog.Builder(a).setTitle(a.device(ip)).setItems(new String[]{rename(),sound(),t("Enhedsinfo","Device info","Geräteinfo"),t("Lydindgang","Audio input","Audioeingang"),t("Lydstyrketrin","Volume step","Lautstärkeschritte")},(d,w)->{
 
    a.worker.execute(()->{
     String expected=a.ids.getOrDefault(ip,"");
     if(!a.probe(ip)||(!expected.isEmpty()&&!expected.equals(a.ids.get(ip)))){
      a.notice(t("Kontrollér højttaleren","Check speaker","Lautsprecher prüfen"));return;
     }
-    if(w==0)a.ui(()->rename(ip));else readControls(ip);
+    if(w==0)a.ui(()->rename(ip));else if(w==1)readControls(ip);else if(w==2)status(ip);else if(w==3)a.ui(()->input(ip));else a.ui(()->step(ip));
    });
   }).show();
+ }
+ private void status(String ip){
+  try{
+   JSONObject j=new JSONObject(call(ip,"getStatusEx"));
+   JSONObject player=new JSONObject(call(ip,"getPlayerStatus"));
+   String source=Speaker.source(player.optString("mode"));
+   String info=t("Model","Model","Modell")+"  ·  "+j.optString("project",j.optString("hardware","—"))+
+    "\nFirmware  ·  "+j.optString("firmware","—")+"\nIP  ·  "+ip+
+    "\n"+t("Kilde","Source","Quelle")+"  ·  "+(source.isEmpty()?"—":source)+
+    "\n"+t("Lydstyrke","Volume","Lautstärke")+"  ·  "+player.optString("vol","—")+" %";
+   a.ui(()->new AlertDialog.Builder(a).setTitle(a.device(ip)).setMessage(info).setPositiveButton("OK",null).show());
+  }catch(Exception e){a.notice(t("Kan ikke læse status","Status unavailable","Status nicht verfügbar"));}
+ }
+ private void input(String ip){
+  String[] modes={"wifi","bluetooth","line-in","optical","usb","hdmi"};
+  String[] labels={"Wi-Fi","Bluetooth","Line In / AUX","Optical","USB","HDMI"};
+  new AlertDialog.Builder(a).setTitle(t("Vælg indgang · afhænger af model","Input · depends on model","Eingang · modellabhängig"))
+   .setItems(labels,(d,w)->{
+    if(ip.equals(a.ip)&&a.streaming()){
+     a.notice(t("Stop musikken før du skifter indgang","Stop playback before changing input","Erst Wiedergabe stoppen"));return;
+    }
+    a.worker.execute(()->{
+     try{
+      if(!MainActivity.accepted(call(ip,"setPlayerCmd:switchmode:"+modes[w])))throw new IOException();
+      Thread.sleep(650);
+      String actual=Speaker.source(new JSONObject(call(ip,"getPlayerStatus")).optString("mode"));
+      a.notice(actual.isEmpty()?t("Indgang ikke bekræftet","Input not confirmed","Eingang nicht bestätigt"):a.device(ip)+" · "+actual);
+     }catch(Exception e){a.notice(t("Indgang ikke tilgængelig","Input unavailable","Eingang nicht verfügbar"));}
+    });
+   }).show();
+ }
+ private void step(String ip){
+  String key="volumeStep:"+ip;
+  int[] steps={1,2,5,10};int current=a.prefs.getInt(key,2),selected=1;
+  for(int i=0;i<steps.length;i++)if(steps[i]==current)selected=i;
+  new AlertDialog.Builder(a).setTitle(t("Lydstyrketrin i appen","App volume step","Lautstärkeschritte"))
+    .setSingleChoiceItems(new String[]{"1 %","2 %","5 %","10 %"},selected,(d,w)->{a.prefs.edit().putInt(key,steps[w]).apply();d.dismiss();}).show();
  }
  private void rename(String ip){
   EditText field=new EditText(a);field.setSingleLine();field.setText(a.names.get(ip));field.selectAll();

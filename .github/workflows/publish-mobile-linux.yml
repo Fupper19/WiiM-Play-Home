@@ -1,0 +1,82 @@
+name: Publish Android 1.5 and Linux 0.17.1
+on:
+  push:
+    branches: [publish-android-1.5-linux-0.17.1]
+    paths: ['.github/workflows/publish-mobile-linux.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      APK: Home-Audio-Player-Android-1.5.apk
+      DEB: wiimplay-home_0.17.1-1_all.deb
+      ARCHIVE: Home-Audio-Player-0.17.1-GitHub.zip
+      SOURCE: 64dd1abaf7769a1083f94f512499a64f76f83911
+      URL: https://github.com/Fupper19/WiiM-Play-Home/releases/download
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check APK signature, DEB, source modules and SHA-256
+        run: |
+          set -euo pipefail
+          echo "26ee208a6760e667344182f19f18c06561da3bd97cf30079834c82039bc2c0df  $APK" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK" | grep -F 'certificate SHA-256 digest: 12b7e7896205168dae9dc9d8c5d51958fffbb476bebb2b9a0b272abd5ec693b5'
+          (cd linux/packages && sha256sum -c SHA256SUMS)
+          echo "580ea3e7b4f6ceb726f36dedd856ac4567ce09c4d095f4fb39fc14095828a9dc  linux/packages/$DEB" | sha256sum -c -
+          test "$(dpkg-deb -f "linux/packages/$DEB" Version)" = 0.17.1-1
+          dpkg-deb -x "linux/packages/$DEB" /tmp/deb
+          mkdir /tmp/src
+          tar -xzf linux/packages/wiimplay-home-0.17.1.tar.gz -C /tmp/src
+          for file in /tmp/deb/usr/share/wiimplay-home/*.py; do
+            cmp "$file" "linux/home/$(basename "$file")"
+            cmp "$file" "/tmp/src/home/$(basename "$file")"
+          done
+          (cd linux && zip -qr "../$ARCHIVE" . -x 'packages/*.deb' 'packages/*.tar.gz')
+          (cd linux && zip -q "../$ARCHIVE" packages/"$DEB" packages/wiimplay-home-0.17.1.tar.gz)
+          unzip -tq "$ARCHIVE"
+          cp linux/packages/SHA256SUMS /tmp/SHA256SUMS
+          sha256sum "$ARCHIVE" >> /tmp/SHA256SUMS
+      - name: Publish stable releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! gh release view android-1.5 >/dev/null 2>&1; then
+            gh release create android-1.5 "$APK" SHA256SUMS --target "$SOURCE" --title 'Home Audio Player – Android 1.5' --notes-file android-1.5.md --latest=false
+          fi
+          if ! gh release view v0.17.1 >/dev/null 2>&1; then
+            gh release create v0.17.1 "linux/packages/$DEB" linux/packages/wiimplay-home-0.17.1.tar.gz /tmp/SHA256SUMS "$ARCHIVE" --target "$SOURCE" --title 'Home Audio Player – Linux Mint 0.17.1' --notes-file linux/RELEASE-NOTES.md --latest
+          fi
+      - name: Test public downloads and update metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/android15 /tmp/linux171
+          function verify_downloads() {
+            local tag="$1"
+            shift
+            for file in "$@" SHA256SUMS; do
+              curl --retry 5 --retry-all-errors --retry-delay 4 -fsSL "$URL/$tag/$file" -o "$file"
+            done
+            sha256sum -c SHA256SUMS
+          }
+          (cd /tmp/android15 && verify_downloads android-1.5 "$APK")
+          (cd /tmp/linux171 && verify_downloads v0.17.1 "$DEB" "$ARCHIVE" wiimplay-home-0.17.1.tar.gz)
+          for tag in android-1.5 v0.17.1; do
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > /tmp/"$tag".json
+          done
+          python3 - <<'PY'
+          import json,os
+          for tag,key,digest in [('android-1.5','APK','26ee208a6760e667344182f19f18c06561da3bd97cf30079834c82039bc2c0df'),('v0.17.1','DEB','580ea3e7b4f6ceb726f36dedd856ac4567ce09c4d095f4fb39fc14095828a9dc')]:
+              release=json.load(open('/tmp/'+tag+'.json'))
+              assert not release['draft'] and not release['prerelease']
+              asset=next(a for a in release['assets'] if a['name']==os.environ[key])
+              assert asset['browser_download_url']==os.environ['URL']+'/'+tag+'/'+asset['name']
+              assert asset['digest']=='sha256:'+digest
+              print(tag, asset['browser_download_url'], asset['digest'])
+          PY

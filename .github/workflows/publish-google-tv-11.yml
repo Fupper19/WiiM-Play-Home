@@ -1,0 +1,52 @@
+name: Publish Google TV 1.1
+on:
+  push:
+    branches: [publish-google-tv-1.1]
+    paths: ['.github/workflows/publish-google-tv-11.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      APK: Home-Audio-Player-Google-TV-1.1.apk
+      TAG: google-tv-1.1
+      PUBLIC_URL: https://github.com/Fupper19/WiiM-Play-Home/releases/download/google-tv-1.1/Home-Audio-Player-Google-TV-1.1.apk
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify tested build and publish TV release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "281f16e8be022dc40778cb767172c904fe6a52ea2080238f6ec6dd2f9088a07c  $APK" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK" | grep -F 'certificate SHA-256 digest: 17bf2c7c37d2aa5ae5e5e616625aeccce55d513b68fab85ff543e8b8512cf82a'
+          cat > notes.md <<'END'
+          ## Home Audio Player til Google TV 1.1
+          [Hent den signerede APK til Google TV](https://github.com/Fupper19/WiiM-Play-Home/releases/download/google-tv-1.1/Home-Audio-Player-Google-TV-1.1.apk)
+
+          ### Nyt i 1.1
+
+          - Se hvilke WiiM-højttalere der spiller sammen. Tilføj eller fjern et rum, opløs gruppen og juster lydstyrken samlet eller for hvert rum.
+          - Se model, firmware, IP-adresse og aktiv lydkilde. Vælg lydindgang på understøttede modeller, og indstil lydstyrketrin.
+          - Vælg analoge VU-metre med lys eller mørk skala. De to nåle viser gennemsnitligt lydniveau og spidsniveau.
+          - Appen søger automatisk efter nye stabile TV-versioner på GitHub ved opstart højst én gang i døgnet. Du godkender selv installationen. Du kan også vælge **Indstillinger → Søg efter opdateringer**.
+
+          ### Installation og lydgrafik
+
+          Installér APK-filen manuelt første gang. Version 1.1 har ny signatur og installeres ved siden af TV 1.0 med egne indstillinger.
+
+          Vælg **Indstillinger → Lydspektrum → Følg TV’ets lyd** for at bruge lyddata fra appen, når TV’et understøtter det. LIVE viser målte niveauer. DEMO viser en animation, bl.a. når musikken spiller direkte på en WiiM.
+
+          Afprøvet på Google TV. SHA256SUMS indeholder kontrolsummen for APK-filen.
+          END
+          gh release create "$TAG" "$APK" SHA256SUMS --target e592c0e7bc4cc68f9f1b8af6a8335b25b92a7e91 --title 'Home Audio Player – Google TV 1.1' --notes-file notes.md --latest=false
+      - name: Verify public APK download
+        run: |
+          mkdir verify
+          curl --retry 5 --retry-all-errors --retry-delay 4 -fsSL "$PUBLIC_URL" -o "verify/$APK"
+          cd verify
+          sha256sum -c ../SHA256SUMS

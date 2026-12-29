@@ -7,6 +7,7 @@ permissions:
   contents: read
 jobs:
   native:
+    if: "!startsWith(github.event.head_commit.message, 'Verify existing TV beta')"
     strategy:
       fail-fast: false
       matrix:
@@ -116,12 +117,53 @@ jobs:
         run: |
           set -euo pipefail
           SDK="$ANDROID_HOME/cmdline-tools/latest/bin"
-          "$SDK/sdkmanager" "system-images;android-31;default;x86_64" "emulator"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          "$SDK/sdkmanager" "platform-tools" "system-images;android-31;default;x86_64" "emulator"
           echo no | "$SDK/avdmanager" create avd --force -n airtest -k 'system-images;android-31;default;x86_64'
           sudo chown "$USER" /dev/kvm
           "$ANDROID_HOME/emulator/emulator" -avd airtest -no-window -gpu swiftshader_indirect -noaudio -no-snapshot -no-boot-anim -camera-back none > /tmp/emu.log 2>&1 &
           trap 'tail -12 /tmp/emu.log; adb emu kill || true' EXIT
-          adb wait-for-device
+          timeout 90 adb wait-for-device
           for i in {1..100}; do if adb shell getprop sys.boot_completed | grep -q 1; then break; fi; sleep 2; done
+          adb shell wm size 1080x1920
+          adb shell wm density 320
+          adb shell input keyevent 82
+          bash android/receiver/smoke.sh
+  check-package:
+    if: startsWith(github.event.head_commit.message, 'Verify existing TV beta')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Google-TV-1.2-unsigned
+          github-token: ${{ github.token }}
+          run-id: 52617385282
+      - name: Prepare identical release APK for emulator with a disposable test signature
+        run: |
+          echo '50b8860e037d2ad9dfb904edc7c9f2cdedaa6d46e295d3fabaaaf60717957af5  app-release-unsigned.apk' | sha256sum -c -
+          keytool -genkeypair -keystore /tmp/test.jks -alias temporary -storepass android -keypass android -keyalg RSA -validity 2 -dname "CN=Emulator"
+          mkdir -p android/app/build/outputs/apk/debug
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks /tmp/test.jks --ks-pass pass:android --out android/app/build/outputs/apk/debug/app-debug.apk app-release-unsigned.apk
+      - name: Load native receiver, register and stop on Android
+        timeout-minutes: 9
+        run: |
+          set -euo pipefail
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          "$SDK/sdkmanager" "platform-tools" "system-images;android-31;default;x86_64" "emulator"
+          echo no | "$SDK/avdmanager" create avd --force -n airtest -k 'system-images;android-31;default;x86_64'
+          sudo chown "$USER" /dev/kvm
+          "$ANDROID_HOME/emulator/emulator" -avd airtest -no-window -gpu swiftshader_indirect -noaudio -no-snapshot -no-boot-anim -camera-back none > /tmp/emu.log 2>&1 &
+          trap 'tail -12 /tmp/emu.log; adb emu kill || true' EXIT
+          timeout 90 adb wait-for-device
+          for i in {1..100}; do if adb shell getprop sys.boot_completed | grep -q 1; then break; fi; sleep 2; done
+          adb shell wm size 1080x1920
+          adb shell wm density 320
           adb shell input keyevent 82
           bash android/receiver/smoke.sh

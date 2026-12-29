@@ -27,7 +27,9 @@ texts=[n.get('text') for n in ET.parse('/tmp/receiver.xml').iter('node') if n.ge
 print(texts)
 assert any('Klar til iPhone' in t or 'Ready for iPhone' in t for t in texts)
 PY
+adb shell dumpsys nsd | grep -iE "_raop|_airplay" | head -6 || true
 adb shell input keyevent KEYCODE_BACK
 sleep 3
 adb logcat -d -b crash | tail -35
-adb shell dumpsys activity activities | grep -i 'resumed.*MainActivity' | head -2
+adb shell dumpsys activity activities > /tmp/activities
+grep -i "resumed.*MainActivity" /tmp/activities | head -2

@@ -739,6 +739,7 @@ class App:
         self.online_covers=tk.BooleanVar(value=self.cfg.get('online_covers',True))
         self.root.bind('<F11>',self.toggle_full)
         self.spectrum=Spectrum(); self.bands=None
+        self.spectrum_mode=self.cfg.get('spectrum_mode','live')
         self.playback='unknown'; self.wave_timer=None; self.wave_phase=0; self.quick_radio_marks={}; self.active_station=None
         self.chosen_url=None
         self.radio_album_url=''; self.radio_album_art=None; self.quick_logo_labels={}; self.tray=None; self.tray_ready=False; self.offline_since=0; self.last_reconnect=0; self.eq_device=None; self.room_busy=False; self.history_key=None; self.logo_refs=[]
@@ -1380,7 +1381,7 @@ class App:
             target=card if narrow else info
             if str(line.pack_info().get('in'))!=str(target):
                 for widget in (line,v,self.volume_hint): widget.pack_forget()
-                before={'before':self.wave} if narrow else {'in_':info}
+                before=({'before':self.wave} if self.wave.winfo_manager() else {}) if narrow else {'in_':info}
                 line.pack(pady=(0,2),**before)
                 v.pack(fill='x',pady=(2,0),**before)
                 self.volume_hint.pack(anchor='w',**before)
@@ -1412,6 +1413,9 @@ class App:
         if width<10 or height<10: return
         playing=self.playback=='playing'
         live=playing and self.pc_mode and self.bands is not None
+        if self.spectrum_mode=='off':
+            canvas.delete('plate'); canvas.dial_state=None
+            return
         if self.graph>=4 and height>60:
             meters(canvas,width,height,self.graph==5,playing,self.spectrum.meter if live else None,self.wave_phase)
             return
@@ -1464,7 +1468,10 @@ class App:
         if self.closed or self.playback!='playing': return
         self.wave_phase+=0.24
         if self.full is not None or (self.current_page=='home' and self.root.winfo_ismapped()) or (self.mini is not None and self.mini.winfo_ismapped()):
-            self.bands=self.spectrum.sample() if self.pc_mode else None
+            if self.spectrum_mode!='live' or not self.pc_mode:
+                if self.spectrum.proc is not None: self.spectrum.stop()
+                self.bands=None
+            else: self.bands=self.spectrum.sample()
             self.draw_wave()
         elif self.spectrum.proc is not None:
             self.spectrum.stop()
@@ -1698,7 +1705,7 @@ class App:
             button.pack(side='left',padx=5,ipady=6)
             self.full_buttons[cmd]=button
         self.full_wave=tk.Canvas(win,bg='#10191b',height=max(80,win.winfo_screenheight()//5-48),highlightthickness=0)
-        self.full_wave.pack(side='bottom',fill='x',padx=32,pady=(0,25))
+        if self.spectrum_mode!='off': self.full_wave.pack(side='bottom',fill='x',padx=32,pady=(0,25))
         self.full_wave.bind('<Configure>',lambda _:self.paint_wave(self.full_wave) if self.full else None)
         self.full_body=tk.Canvas(win,bg='#090f11',highlightthickness=0)
         self.full_body.pack(fill='both',expand=True,padx=32)
@@ -2265,6 +2272,23 @@ class App:
         ttk.Button(row,text=tr('Bas, diskant og balance'),command=self.tone_controls).pack(side='left',padx=4)
         self.active_input=ttk.Label(self.settings,text='')
         self.active_input.pack(anchor='w',pady=4)
+        visual=ttk.Frame(self.settings); visual.pack(anchor='w',pady=6)
+        ttk.Label(visual,text=tr('Lydspektrum')).pack(side='left')
+        box=ttk.Combobox(visual,state='readonly',values=[tr('Følg pc’ens lyd'),tr('Animation'),tr('Fra')],width=23)
+        modes=('live','demo','off')
+        self.spectrum_box=box
+        box.current(modes.index(self.spectrum_mode) if self.spectrum_mode in modes else 0)
+        box.pack(side='left',padx=8)
+        def select_mode(event):
+            self.spectrum_mode=modes[box.current()]
+            self.cfg['spectrum_mode']=self.spectrum_mode
+            self.save()
+            self.spectrum.stop(); self.bands=None
+            if self.spectrum_mode=='off': self.wave.pack_forget()
+            elif not self.wave.winfo_manager(): self.wave.pack(fill='x',pady=(8,0))
+            self.draw_wave()
+        box.bind('<<ComboboxSelected>>',select_mode)
+        if self.spectrum_mode=='off': self.wave.pack_forget()
     def refresh_settings(self):
         self.step_setting()
         if not self.ip: return
@@ -2294,8 +2318,9 @@ class App:
         page=self.pages['multiroom']; controls=ttk.Frame(page); controls.pack(fill='x',pady=3)
         self.room_level=tk.IntVar(value=20); ttk.Label(controls,text=tr('Lydstyrke %')).pack(side='left'); ttk.Spinbox(controls,from_=0,to=100,textvariable=self.room_level,width=5).pack(side='left',padx=5)
         ttk.Button(controls,text=tr('Anvend på valgte'),command=lambda:self.set_rooms(False)).pack(side='left',padx=4); ttk.Button(controls,text=tr('Hele gruppen'),command=lambda:self.set_rooms(True)).pack(side='left',padx=4); ttk.Button(controls,text=tr('Gem gruppe'),command=self.save_group).pack(side='left',padx=4)
-        ttk.Button(controls,text=tr('Lydstyrke i hvert rum'),command=self.room_mixer).pack(side='left',padx=3)
-        self.room_status=ttk.Label(page,text=tr('Markér en eller flere enheder. Vælg niveau og anvend.'),style='Muted.TLabel',wraplength=700); self.room_status.pack(anchor='w')
+        groupbar=ttk.Frame(page);groupbar.pack(fill='x',pady=3)
+        ttk.Button(groupbar,text=tr('Lydstyrke i hvert rum'),command=self.room_mixer,style='Accent.TButton').pack(side='left',padx=3)
+        self.room_status=ttk.Label(groupbar,text=tr('Markér en eller flere enheder. Vælg niveau og anvend.'),style='Muted.TLabel',wraplength=445); self.room_status.pack(side='left',padx=6)
         # EQ editor in its own dialog so the original settings remain usable.
         ttk.Button(self.settings,text=tr('Grafisk 10-bånds EQ og egne profiler'),command=self.open_eq).pack(anchor='w',pady=5)
         # Personalized dashboard, below existing cards.

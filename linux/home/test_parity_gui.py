@@ -20,6 +20,11 @@ with tempfile.TemporaryDirectory() as td, patch.object(w,'CFG',Path(td)/'setting
         bars[0].set(55); bars[0].event_generate('<ButtonRelease-1>');root.update()
         assert [x.get() for x in bars]==[55,30,55]
         top.destroy()
+    for idx,mode in enumerate(('live','demo','off','live')):
+        a.spectrum_box.current(idx%3); a.spectrum_box.event_generate('<<ComboboxSelected>>'); root.update()
+        assert a.cfg['spectrum_mode']==mode
+        assert bool(a.wave.winfo_manager())==(mode!='off')
+    a.show_page('home');root.update()
     assert not errors,errors
     a.close()
 print('VU, group mixer, per-device step OK')

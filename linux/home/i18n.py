@@ -602,3 +602,8 @@ for key,en,de,sv in [
  ('Automatisk tjek ved opstart','Check automatically at startup','Beim Start automatisch prüfen','Kontrollera vid start'),
  ('Hent, kontrollér og åbn pakken til installation?','Download, verify and open the installer?','Paket herunterladen, prüfen und öffnen?','Hämta, kontrollera och öppna paketet?')]:
     EN[key]=en; DE[key]=de; SV[key]=sv
+for key,en,de,sv in [
+ ('Lydspektrum','Spectrum','Spektrum','Ljudspektrum'),
+ ('Følg pc’ens lyd','Follow PC audio','PC-Audio folgen','Följ datorns ljud'),
+ ('Animation','Animation','Animation','Animering'),('Fra','Off','Aus','Av')]:
+    EN[key]=en; DE[key]=de; SV[key]=sv

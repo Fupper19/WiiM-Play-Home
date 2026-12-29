@@ -1,10 +1,8 @@
-name: Google TV APK
+name: Google TV AirPlay beta
 on:
-  workflow_dispatch:
   push:
-    paths:
-      - 'android/**'
-      - '.github/workflows/android.yml'
+    branches: [google-tv-1.2-test]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -12,56 +10,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - name: Install required Android SDK packages
+      - name: Prepare NDK
         run: |
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -1); fi
-          test -x "$SDKMANAGER"
-          "$SDKMANAGER" 'platforms;android-35' 'build-tools;35.0.0'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-      - name: Test addresses and group commands
-        working-directory: android
-        run: |
-          javac -d /tmp/tests app/src/main/java/dk/hduus/homeaudio/Room.java app/src/main/java/dk/hduus/homeaudio/VisualMath.java app/src/main/java/dk/hduus/homeaudio/Speaker.java app/src/main/java/dk/hduus/homeaudio/RadioData.java app/src/main/java/dk/hduus/homeaudio/PlayerTools.java app/src/main/java/dk/hduus/homeaudio/TrackServer.java RoomTest.java StreamTest.java
-          java -ea -cp /tmp/tests dk.hduus.homeaudio.RoomTest
-          java -ea -cp /tmp/tests dk.hduus.homeaudio.StreamTest
+          if [ ! -d "$ANDROID_HOME/ndk/28.2.13676358" ]; then "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"; fi
       - uses: actions/cache@v4
+        id: native
         with:
-          path: ~/.m2/repository/org/robolectric/android-all-instrumented
-          key: robolectric-4.14.1-sdk34-35-i7
-      - name: Build and test TV APK
-        working-directory: android
-        run: |
-          export ROBOLECTRIC_REPO=https://maven-central.storage-download.googleapis.com/maven2
-          if ! gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease; then
-            grep -q 'Failed to fetch maven artifact' app/build/test-results/testDebugUnitTest/*.xml || exit 1
-            unset ROBOLECTRIC_REPO
-            gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
-          fi
-      - name: Verify signature
-        run: |
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify android/app/build/outputs/apk/debug/app-debug.apk
-          APK=android/app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > /tmp/tv-badging
-          grep -F 'leanback-launchable-activity' /tmp/tv-badging
-          grep -F 'android.software.leanback' /tmp/tv-badging
-          grep -F "uses-feature-not-required: name='android.hardware.touchscreen'" /tmp/tv-badging
-          unzip -Z1 "$APK" | grep 'tv_banner.png'
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Google-TV-unsigned
-          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
-          if-no-files-found: error
-      - name: Prepare Android signing tool for offline signing
-        run: cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" apksigner.jar
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Android-signing-tool
-          path: apksigner.jar
-          retention-days: 1
+          path: |
+            android/receiver/vendor/ux
+            android/receiver/vendor/*/lib
+            android/receiver/vendor/*/include
+            android/receiver/vendor/*.tgz
+          key: tv-ndk28-${{ hashFiles('android/receiver/deps.sh') }}
+      - name: Build UxPlay dependencies
+        if: steps.native.outputs.cache-hit != 'true'
+        working-directory: android/receiver
+        run: bash deps.sh

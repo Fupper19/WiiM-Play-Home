@@ -6,7 +6,11 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, armeabi-v7a, x86_64]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,7 +23,7 @@ jobs:
       - name: Prepare NDK
         run: |
           if [ ! -d "$ANDROID_HOME/ndk/28.2.13676358" ]; then "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"; fi
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: native
         with:
           path: |
@@ -27,8 +31,26 @@ jobs:
             android/receiver/vendor/*/lib
             android/receiver/vendor/*/include
             android/receiver/vendor/*.tgz
-          key: tv-ndk28-${{ hashFiles('android/receiver/deps.sh') }}
+          key: tv12-a-${{ matrix.abi }}-${{ hashFiles('android/receiver/deps.sh') }}
+          restore-keys: tv12-a-${{ matrix.abi }}-
       - name: Build UxPlay dependencies
         if: steps.native.outputs.cache-hit != 'true'
         working-directory: android/receiver
-        run: bash deps.sh
+        run: bash deps.sh ${{ matrix.abi }}
+      - uses: actions/cache/save@v4
+        if: always() && steps.native.outputs.cache-hit != 'true'
+        with:
+          path: |
+            android/receiver/vendor/ux
+            android/receiver/vendor/*/lib
+            android/receiver/vendor/*/include
+            android/receiver/vendor/*.tgz
+          key: tv12-a-${{ matrix.abi }}-${{ hashFiles('android/receiver/deps.sh') }}
+      - name: Link TV receiver
+        working-directory: android/receiver
+        run: bash build.sh ${{ matrix.abi }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: receiver-${{ matrix.abi }}
+          path: android/app/src/main/jniLibs
+          retention-days: 1

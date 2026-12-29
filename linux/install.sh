@@ -22,9 +22,14 @@ if ! command -v parec >/dev/null 2>&1 || ! /usr/bin/python3 -c "import numpy" 2>
   sudo apt-get update
   sudo apt-get install -y pulseaudio-utils python3-numpy
 fi
+if ! /usr/bin/python3 -c 'import ctypes; ctypes.CDLL("libqrencode.so.4")' 2>/dev/null; then
+  sudo apt-get update
+  sudo apt-get install -y libqrencode4
+fi
 base="$HOME/.local/share/wiimplay-home"
 mkdir -p "$base" "$HOME/.local/bin" "$HOME/.local/share/applications"
 install -m 755 home/wiimhome.py "$base/wiimhome.py"
+install -m 644 home/remote.py home/remote.html "$base/"
 install -m 644 home/local_music.py "$base/local_music.py"
 install -m 644 home/nowplaying.py "$base/nowplaying.py"
 install -m 644 home/spectrum.py "$base/spectrum.py"

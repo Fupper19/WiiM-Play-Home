@@ -1,0 +1,41 @@
+name: Publish Linux 0.18.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-linux-0.18.0.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'Fupper19/WiiM-Play-Home'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify Linux release files
+        working-directory: linux/packages
+        run: |
+          sha256sum -c SHA256SUMS
+          dpkg-deb -x wiimplay-home_0.18.0-1_all.deb "$RUNNER_TEMP/desktop"
+          for file in wiimhome.py remote.html remote.py; do
+            cmp "../home/$file" "$RUNNER_TEMP/desktop/usr/share/wiimplay-home/$file"
+          done
+          python3 -m py_compile "$RUNNER_TEMP/desktop/usr/share/wiimplay-home/"{remote,wiimhome}.py
+          test "$(dpkg-deb -f wiimplay-home_0.18.0-1_all.deb Version)" = 0.18.0-1
+          test "$(dpkg-deb -f wiimplay-home_0.18.0-1_all.deb Package)" = wiimplay-home
+          tar -tzf wiimplay-home-0.18.0.tar.gz > /dev/null
+      - name: Publish stable Linux release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v0.18.0 >/dev/null 2>&1; then exit 0; fi
+          (cd linux && zip -qr ../Home-Audio-Player-0.18.0-GitHub.zip . -x "packages/*.deb" "packages/*.tar.gz" && zip -q ../Home-Audio-Player-0.18.0-GitHub.zip packages/*0.18.0*)
+          gh release create v0.18.0 --target "$GITHUB_SHA" --latest \
+            --title "Home Audio Player 0.18.0 for Linux Mint" \
+            --notes-file linux/RELEASE-NOTES.md \
+            linux/packages/wiimplay-home_0.18.0-1_all.deb \
+            linux/packages/wiimplay-home-0.18.0.tar.gz \
+            linux/packages/SHA256SUMS Home-Audio-Player-0.18.0-GitHub.zip
+          gh release view v0.18.0 --json assets,url,isDraft,isPrerelease --jq '.url, .isDraft, .isPrerelease, .assets[].name'

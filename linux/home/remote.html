@@ -1,0 +1,59 @@
+<!doctype html><html lang="da"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Home Audio Player</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:18px;max-width:510px;background:radial-gradient(ellipse at top,#163c38,#091213 65%) fixed;color:#f1faf8;font:16px system-ui;text-align:center}header,section{display:flex;align-items:center;justify-content:space-between;gap:8px}header{font-weight:bold;font-size:17px;margin:6px 0 15px}small,#station{color:#74ecd0;font-size:13px}button,input,select{font:inherit;color:inherit;background:#182c30;border:1px solid #335054;border-radius:14px;padding:12px;min-height:46px;cursor:pointer}select,input{width:100%}button:active{background:#366}button:disabled{opacity:.4}section button{flex:1;font-size:19px}#onepause,button.on{background:#73ebc2;color:#09221e;font-weight:bold}#onepause{flex:1.55}#sleeve{width:min(50vw,26vh,250px);aspect-ratio:1;margin:20px auto;background:#163331;border-radius:18px;overflow:hidden;display:grid;place-items:center;color:#71e6c6;font-size:68px;box-shadow:0 12px 30px #0005}img{width:100%;height:100%;object-fit:cover}h2{font-size:22px;margin:6px 0;overflow-wrap:anywhere}p{color:#bad0d0;margin:6px 0 16px}#level{flex:2}section{margin:12px 0}nav{display:flex;gap:6px;margin:22px 0 10px}nav button{flex:1;font-size:14px;padding:8px}#list button{width:100%;text-align:left;background:transparent;border:0;border-bottom:1px solid #304040;border-radius:0}#list button:active{background:#29524c}#hint{margin-top:12px;font-size:14px}
+</style>
+<header>Home Audio Player <small id="status">Forbinder …</small></header>
+<select aria-label="Afspiller" id="device"></select>
+<div id="sleeve">♫</div><div id="station"></div><h2 id="title">Webfjernbetjening</h2><p id="artist"></p>
+<section><button id="prev" aria-label="Forrige">⏮</button><button id="onepause" aria-label="Afspil eller pause">▶</button><button id="next" aria-label="Næste">⏭</button><button id="stop" aria-label="Stop">■</button></section>
+<section><button id="down" aria-label="Skru ned">−</button><span id="level">Lydstyrke</span><button id="up" aria-label="Skru op">+</button></section>
+<nav><button id="radio">Radio</button><button id="local">Min musik</button><button id="rooms">Multirum</button></nav>
+<input id="search" type="search" placeholder="Søg station …"><button id="refresh" hidden>Hent gruppestatus</button><p id="hint"></p><div id="list"></div>
+<script>
+const $=id=>document.getElementById(id),token=location.hash.slice(1),headers={Authorization:'Bearer '+token};
+let state={},tab='radio',last='',outputs='',art=0,blob;
+async function api(url,body){
+ const r=await fetch('/'+url,{headers,method:body?'POST':'GET',body,signal:AbortSignal.timeout(6000)});
+ if(!r.ok)throw Error(r.status);return r
+}
+async function send(key){try{await api('action',key)}catch{$('status').textContent='Prøv igen'}}
+for(const b of document.querySelectorAll('section button,#refresh')) b.onclick=()=>send(b.id);
+$('device').onchange=e=>send(e.target.value);
+for(const b of document.querySelectorAll('nav button')) b.onclick=()=>{tab=b.id;$('search').value='';render()};
+$('search').oninput=render;
+function render(){
+ const q=$('search').value.toLowerCase(),rows=state[tab]||[],k=JSON.stringify([tab,q,rows,state.hint,state.refresh]);
+ if(k===last)return;last=k;
+ for(const b of document.querySelectorAll('nav button'))b.classList.toggle('on',b.id===tab);
+ $('search').hidden=tab==='rooms';$('search').placeholder=tab==='local'?'Søg musik …':'Søg station …';
+ $('refresh').hidden=tab!=='rooms'||!state.refresh;
+ $('hint').textContent=tab==='rooms'?(state.refresh?state.hint:'Vælg en WiiM øverst.'):!state.radio?.length?'Vælg en afspiller øverst.':!rows.length?'Tilføj musik under Musik på pc i Linux-appen.':'';
+ $('list').replaceChildren();
+ for(const [name,key] of rows){
+ if(!name.toLowerCase().includes(q))continue;
+ const b=document.createElement('button');b.textContent=name;b.onclick=()=>send(key);$('list').append(b)
+ }
+}
+async function poll(){
+ try{
+ state=await (await api('state')).json();
+ $('status').textContent='● Forbundet';
+ for(const id of ['title','artist','station'])$(id).textContent=state[id];
+ $('level').textContent='Lyd '+state.volume;
+ $('onepause').textContent=state.playing?'Ⅱ':'▶';
+ const key=JSON.stringify([state.outputs,state.device]);
+ if(key!==outputs){
+ outputs=key;$('device').replaceChildren(new Option('Vælg afspiller …',''));$('device').firstChild.disabled=true;
+ for(const [name,id] of state.outputs)$('device').add(new Option(name,id,false,name===state.device))
+ }
+ render();
+ if(state.art!==art){
+ if(blob)URL.revokeObjectURL(blob);
+ if(state.art){const i=new Image();i.src=blob=URL.createObjectURL(await (await api('art')).blob());$('sleeve').replaceChildren(i)}
+ else $('sleeve').textContent='♫';art=state.art
+ }
+ }catch{$('status').textContent='Scan QR-koden igen'}
+ setTimeout(poll,1200)
+}
+poll()
+</script></html>

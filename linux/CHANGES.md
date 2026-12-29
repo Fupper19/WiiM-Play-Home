@@ -1,3 +1,13 @@
+## Nyt i Linux 0.18.0
+
+**Webfjernbetjening med QR-kode** giver dig adgang fra telefonens browser. Du kan vælge afspiller, søge blandt radiostationer, afspille musik fra pc’ens liste, se albumcover, justere lydstyrken og styre multirum.
+
+1. Afslut en eventuel QR-test helt via systembakken. Installer den almindelige DEB-pakke.
+2. Vælg **Webfjernbetjening** nederst i appen, og scan QR-koden med telefonen på samme private netværk.
+3. Lad appen køre. **Skjul vindue** holder forbindelsen åben. **Stop webfjernbetjening** lukker den og gør koden ugyldig.
+
+Fjernbetjeningen bruger ukrypteret HTTP på port 8321. Brug kun et betroet hjemmenetværk, og hold QR-koden privat. Appen beholder indstillingerne fra den almindelige version 0.17.1.
+
 ## Nyt i Linux 0.17.1
 
 Når du hører radio, overtager sangens albumcover automatisk den store plads til kanallogoet på Hjem, i fuldskærm og i miniafspilleren. Logoet kommer tilbage, når der mangler et cover. Kanallisten beholder de oprindelige logoer.

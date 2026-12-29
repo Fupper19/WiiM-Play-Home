@@ -4,7 +4,13 @@
 
 *unofficial controller for wiim devices*
 
-**Version 0.17.1 · Unofficial desktop music controller · GPL-3.0-or-later**
+**Version 0.18.0 · Unofficial desktop music controller · GPL-3.0-or-later**
+
+## QR remote control
+
+Open **Webfjernbetjening** in the Linux app and scan the QR code with a phone on the same trusted home network. Choose a player, browse radio stations or tracks already added on your PC, view artwork, change volume and manage rooms. Keep the desktop app running. Stop the remote to invalidate the QR code. The connection uses unencrypted HTTP on port 8321. Keep the code private and do not forward this port.
+
+Quit the separate QR test app before starting this update. The regular app keeps your existing Linux settings.
 
 While you listen to radio, the current track’s album cover takes the place of the station logo on Home, in fullscreen and in the mini player. The logo returns when artwork is unavailable. Adjust individual rooms or move their volumes together. Choose a volume step per device, rename a speaker and adjust supported inputs and tone controls. Startup checks for stable Linux releases run at most once a day. You confirm installation.
 
@@ -27,10 +33,10 @@ Control WiiM devices and listen to your music on Linux Mint. An independent comm
 
 ## Download and installation
 
-Download [Home Audio Player 0.17.1 for Linux Mint](https://github.com/Fupper19/WiiM-Play-Home/releases/download/v0.17.1/wiimplay-home_0.17.1-1_all.deb). On Linux Mint, close the previous version, double-click `wiimplay-home_0.17.1-1_all.deb` and select Install. Open **Home Audio Player (DEB)** from the application menu. Alternatively, in the download directory:
+Download [Home Audio Player 0.18.0 for Linux Mint](https://github.com/Fupper19/WiiM-Play-Home/releases/download/v0.18.0/wiimplay-home_0.18.0-1_all.deb). On Linux Mint, close the previous version, double-click `wiimplay-home_0.18.0-1_all.deb` and select Install. Open **Home Audio Player (DEB)** from the application menu. Alternatively, in the download directory:
 
 ```bash
-sudo apt install ./wiimplay-home_0.17.1-1_all.deb
+sudo apt install ./wiimplay-home_0.18.0-1_all.deb
 ```
 
 The package contains architecture-independent Python code; dependencies must be available for your distribution and architecture. The main dependencies are Python 3.10+, Tk, Pillow, Mutagen, mpv, iproute2, pulseaudio-utils, NumPy and CA certificates. GTK3/PyGObject and tkdnd are optional for the tray and drag-and-drop. Linux Mint with X11 is the intended environment. Settings and favorites are stored per user. If you also installed the old user-local version, choose the DEB launcher.

@@ -18,7 +18,7 @@ import i18n
 import nowplaying
 from extras import THEMES, download_update, latest_release, dropped_audio, radio_backup, folder_cover, REPO
 
-VERSION = '0.17.1'
+VERSION = '0.18.0'
 SIDEBAR_WIDTH = 240
 MAIN_ART_SIZE = 328
 PC_OUTPUT = 'Denne pc – højttalere / hovedtelefoner'
@@ -770,6 +770,11 @@ class App:
         self.header_status=ttk.Label(devicecard,text=tr('●  Ikke forbundet'),style='CardMuted.TLabel'); self.header_status.pack(anchor='w',pady=(5,0))
         footer=ttk.Frame(root,style='Header.TFrame',padding=(12,3)); footer.pack(side='bottom',fill='x')
         ttk.Label(footer,text=tr(CREDITS)+'  •  '+tr(CONTRIBUTORS),style='Footer.TLabel').pack(side='left'); ttk.Button(footer,text=tr('Om programmet'),command=self.show_about).pack(side='right')
+        from remote import Remote
+        web=ttk.Button(footer,text='Webfjernbetjening')
+        self.remote=Remote(self,RADIO_CATALOG,web)
+        web.config(command=self.remote.open)
+        web.pack(side='right',padx=6)
         self.note=ttk.Label(root,text=tr('Søger efter WiiM på dit netværk …'),padding=(12,3),style='Muted.TLabel'); self.note.pack(side='bottom',fill='x')
         body=ttk.Frame(root); body.pack(fill='both',expand=True,padx=12,pady=8)
         side=ttk.Frame(body,style='Side.TFrame',padding=(10,12),width=SIDEBAR_WIDTH); side.pack(side='left',fill='y',padx=(0,12)); side.pack_propagate(False)
@@ -1027,6 +1032,7 @@ class App:
             +'\nCopyright (C) 2024 ShumaTech\n'+tr(CONTRIBUTORS)+tr('\n\nLicens: ')+tr(LICENSE_NAME)
             +'\n'+UPSTREAM+tr('\n\nDen originale kildekode og licens følger med kildepakken.\nProgrammet leveres uden garanti og er ikke tilknyttet WiiM/Linkplay.'), parent=self.root)
     def close(self):
+        self.remote.stop()
         if self.full is not None: self.exit_full()
         self.closed=True; self.pc.stop(); self.stop_local_server(); self.stop_tray(); self.cancel_mini_timer(); self.stop_wave(); self.jobs.shutdown(wait=False,cancel_futures=True); self.root.destroy()
     def save(self):

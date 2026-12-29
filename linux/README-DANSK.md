@@ -1,4 +1,14 @@
-# Home Audio Player 0.17.1 (uofficiel Linux-udgave)
+# Home Audio Player 0.18.0 (uofficiel Linux-udgave)
+
+## Nyt i Linux 0.18.0
+
+**Webfjernbetjening med QR-kode** giver dig adgang fra telefonens browser. Du kan vælge afspiller, søge blandt radiostationer, afspille musik fra pc’ens liste, se albumcover, justere lydstyrken og styre multirum.
+
+1. Afslut en eventuel QR-test helt via systembakken. Installer den almindelige DEB-pakke.
+2. Vælg **Webfjernbetjening** nederst i appen, og scan QR-koden med telefonen på samme private netværk.
+3. Lad appen køre. **Skjul vindue** holder forbindelsen åben. **Stop webfjernbetjening** lukker den og gør koden ugyldig.
+
+Fjernbetjeningen bruger ukrypteret HTTP på port 8321. Brug kun et betroet hjemmenetværk, og hold QR-koden privat. Appen beholder indstillingerne fra den almindelige version 0.17.1.
 
 ## Nyt i Linux 0.17.1
 
@@ -13,7 +23,7 @@ Når du hører radio, overtager sangens albumcover automatisk den store plads ti
 
 Ved DLNA-afspilning starter næste sang i mappen automatisk. Normal stopper efter sidste sang. Gentag alle begynder forfra, og Gentag én afspiller samme sang igen. Lad appen køre, også ved afspilning på WiiM. Brug Stop i appen, hvis du vil afbryde. Når WiiM ikke oplyser varigheden, tolkes to på hinanden følgende stopmeldinger efter afspilning som afslutningen på et nummer.
 
-[Hent installationspakken til Linux Mint](https://github.com/Fupper19/WiiM-Play-Home/releases/download/v0.17.1/wiimplay-home_0.17.1-1_all.deb) · [Installationsvejledning](#anbefalet-installation-med-deb)
+[Hent installationspakken til Linux Mint](https://github.com/Fupper19/WiiM-Play-Home/releases/download/v0.18.0/wiimplay-home_0.18.0-1_all.deb) · [Installationsvejledning](#anbefalet-installation-med-deb)
 
 ## Nyt i 0.16.6
 
@@ -86,7 +96,7 @@ DR, 2017. Wikimedia Commons angiver disse filer som public domain (PD-textlogo).
 
 ## Anbefalet installation med DEB
 
-Hent `wiimplay-home_0.17.1-1_all.deb` fra mappen [packages](packages/). Luk den gamle app, dobbeltklik på DEB-filen og vælg Installer pakke. Start **Home Audio Player (DEB)** fra Mint-menuen. Alternativt kan du køre `sudo apt install ./wiimplay-home_0.17.1-1_all.deb` fra downloadmappen. Python, Tk, Pillow, Mutagen og mpv installeres som afhængigheder; proceslinjeikon og træk og slip kræver valgfrie pakker.
+Hent `wiimplay-home_0.18.0-1_all.deb` fra mappen [packages](packages/). Luk den gamle app, dobbeltklik på DEB-filen og vælg Installer pakke. Start **Home Audio Player (DEB)** fra Mint-menuen. Alternativt kan du køre `sudo apt install ./wiimplay-home_0.18.0-1_all.deb` fra downloadmappen. Python, Tk, Pillow, Mutagen og mpv installeres som afhængigheder; proceslinjeikon og træk og slip kræver valgfrie pakker.
 
 Vælg en WiiM-enhed eller Denne pc øverst, og vælg derefter Radio eller Musik på pc. Under Indstillinger kan du vælge sprog, farvetema og søge efter opdateringer. Se [udgivelsesvejledningen](GITHUB-UDGIVELSE.md) for GitHub.
 

@@ -1,14 +1,15 @@
-[Hent DEB til Linux Mint](https://github.com/Fupper19/WiiM-Play-Home/releases/download/v0.17.1/wiimplay-home_0.17.1-1_all.deb) · [Hent komplet ZIP](https://github.com/Fupper19/WiiM-Play-Home/releases/download/v0.17.1/Home-Audio-Player-0.17.1-GitHub.zip)
+## Nyt i Linux 0.18.0
 
-## Nyt i Linux 0.17.1
+**Webfjernbetjening med QR-kode** giver dig adgang fra telefonens browser. Du kan vælge afspiller, søge blandt radiostationer, afspille musik fra pc’ens liste, se albumcover, justere lydstyrken og styre multirum.
 
-Når du hører radio, overtager sangens albumcover automatisk den store plads til kanallogoet på Hjem, i fuldskærm og i miniafspilleren. Logoet kommer tilbage, når der mangler et cover. Kanallisten beholder de oprindelige logoer.
+1. Afslut en eventuel QR-test helt via systembakken. Installer den almindelige DEB-pakke.
+2. Vælg **Webfjernbetjening** nederst i appen, og scan QR-koden med telefonen på samme private netværk.
+3. Lad appen køre. **Skjul vindue** holder forbindelsen åben. **Stop webfjernbetjening** lukker den og gør koden ugyldig.
 
-- Vælg **VU · Rav** eller **VU · Nat**. LIVE måler pc’ens samlede lydudgang. DEMO viser en animation ved afspilning direkte på WiiM.
-- Åbn **Multirum → Lydstyrke i hvert rum**. Du kan justere hvert rum for sig eller flytte hele gruppen med samme antal procentpoint inden for 0–100 %.
-- Under **Lyd og enhedsindstillinger** kan du vælge lydstyrketrin, omdøbe højttalere og justere lydkilde, bas, diskant og balance på understøttede modeller.
-- Appen søger ved opstart højst én gang i døgnet efter stabile Linux-udgaver. Du godkender selv installationen. Automatisk søgning kan slås fra i Indstillinger.
+Fjernbetjeningen bruger ukrypteret HTTP på port 8321. Brug kun et betroet hjemmenetværk, og hold QR-koden privat. Appen beholder indstillingerne fra den almindelige version 0.17.1.
 
-### Installation
+## QR remote control
 
-Luk Home Audio Player, dobbeltklik på DEB-filen, og vælg **Installer pakke**. Den opdaterer den eksisterende DEB-installation. Hvis du allerede har testet 0.17.1, er pakken den samme.
+Open **Webfjernbetjening** in the Linux app and scan the QR code with a phone on the same trusted home network. Choose a player, browse radio stations or tracks already added on your PC, view artwork, change volume and manage rooms. Keep the desktop app running. Stop the remote to invalidate the QR code. The connection uses unencrypted HTTP on port 8321. Keep the code private and do not forward this port.
+
+Quit the separate QR test app before starting this update. The regular app keeps your existing Linux settings.

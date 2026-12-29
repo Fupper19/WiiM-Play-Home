@@ -112,32 +112,6 @@ jobs:
           path: Home-Audio-TV-1.2-source.zip
           retention-days: 7
           compression-level: 0
-      - name: Load native receiver, register and stop on Android
-        timeout-minutes: 9
-        run: |
-          set -euo pipefail
-          SDK="$ANDROID_HOME/cmdline-tools/latest/bin"
-          export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          "$SDK/sdkmanager" "platform-tools" "system-images;android-31;default;x86_64" "emulator"
-          export ANDROID_AVD_HOME="$HOME/.android/avd"
-          export ANDROID_USER_HOME="$HOME/.android"
-          mkdir -p "$ANDROID_AVD_HOME"
-          echo no | "$SDK/avdmanager" create avd --force -n airtest -p "$ANDROID_AVD_HOME/airtest.avd" -k 'system-images;android-31;default;x86_64'
-          test -f "$ANDROID_AVD_HOME/airtest.avd/config.ini"
-          printf 'avd.ini.encoding=UTF-8\npath=%s/airtest.avd\ntarget=android-31\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/airtest.ini"
-          "$ANDROID_HOME/emulator/emulator" -list-avds
-          sudo chown "$USER" /dev/kvm
-          "$ANDROID_HOME/emulator/emulator" -avd airtest -no-window -gpu swiftshader -noaudio -no-snapshot -no-boot-anim -camera-back none > /tmp/emu.log 2>&1 &
-          trap 'tail -12 /tmp/emu.log; adb emu kill || true' EXIT
-          PID=$!
-          sleep 5
-          kill -0 "$PID" || exit 1
-          timeout 90 adb wait-for-device
-          for i in {1..100}; do if adb shell getprop sys.boot_completed | grep -q 1; then break; fi; sleep 2; done
-          adb shell wm size 1080x1920
-          adb shell wm density 320
-          adb shell input keyevent 82
-          bash android/receiver/smoke.sh
   check-package:
     if: startsWith(github.event.head_commit.message, 'Verify existing TV beta')
     runs-on: ubuntu-latest

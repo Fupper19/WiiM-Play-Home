@@ -18,7 +18,7 @@ jobs:
           /usr/bin/python3 -m unittest test_home test_multiroom test_local_music test_pc_player test_pro test_extras test_world_radio test_parity
           xvfb-run -a -s '-screen 0 1600x1000x24' bash -c '
             fail=0
-            for t in test_parity_gui.py test_visualizer_gui.py test_volume_gui.py test_pro_gui.py test_full_controls_gui.py test_layout_gui.py test_language_gui.py test_nowplaying_gui.py test_mini_player_gui.py test_dlna_auto_gui.py test_dlna_steps_gui.py test_dlna_cover_gui.py test_extras_gui.py; do
+            for t in test_parity_gui.py test_visualizer_gui.py test_volume_gui.py test_pro_gui.py test_full_controls_gui.py test_layout_gui.py test_language_gui.py test_nowplaying_gui.py test_dr_gui.py test_music_cover_gui.py test_mini_player_gui.py test_dlna_auto_gui.py test_dlna_steps_gui.py test_dlna_cover_gui.py test_extras_gui.py; do
               echo "$t"
               HOME=$(mktemp -d) timeout 30 /usr/bin/python3 "$t" || { echo "FAILED $t"; fail=1; }
             done

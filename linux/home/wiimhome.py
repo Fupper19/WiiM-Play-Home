@@ -18,7 +18,7 @@ import i18n
 import nowplaying
 from extras import THEMES, download_update, latest_release, dropped_audio, radio_backup, folder_cover, REPO
 
-VERSION = '0.17.0'
+VERSION = '0.17.1'
 SIDEBAR_WIDTH = 240
 MAIN_ART_SIZE = 328
 PC_OUTPUT = 'Denne pc – højttalere / hovedtelefoner'
@@ -865,7 +865,10 @@ class App:
         if self.art is not self.mini_art_source:
             self.mini_art_source=self.art; self.mini_art=None
             if self.art is not None:
-                if self.cover_station: self.mini_art=self.station_icon(self.cover_station,76)
+                if self.cover_station and self.album_image is not None:
+                    from PIL import ImageTk, ImageOps
+                    self.mini_art=ImageTk.PhotoImage(ImageOps.fit(self.album_image,(76,76)))
+                elif self.cover_station: self.mini_art=self.station_icon(self.cover_station,76)
                 else:
                     factor=max(1,math.ceil(max(self.art.width(),self.art.height())/76)); self.mini_art=tk.PhotoImage(master=self.root); self.mini_art.tk.call(str(self.mini_art),'copy',str(self.art),'-subsample',factor,factor)
             self.mini_cover.config(image=self.mini_art or '',text='' if self.mini_art else '♫')
@@ -1348,7 +1351,19 @@ class App:
         return self.station_icons[key]
     def show_station(self,name):
         if self.cover_station!=name:
-            self.art_url=''; self.art=self.station_icon(name,MAIN_ART_SIZE); self.cover.config(image=self.art,text=''); self.cover_station=name
+            self.art_url=''
+            self.cover_station=name
+            self.paint_station()
+
+    def paint_station(self):
+        if not self.cover_station: return
+        if self.album_image is not None and self.radio_album_url and self.radio_album_url[0]==self.cover_station:
+            from PIL import ImageTk, ImageOps, Image
+            self.radio_album_art=ImageTk.PhotoImage(ImageOps.fit(self.album_image,(MAIN_ART_SIZE,MAIN_ART_SIZE),method=Image.Resampling.LANCZOS))
+            self.art=self.radio_album_art
+        else:
+            self.art=self.station_icon(self.cover_station,MAIN_ART_SIZE)
+        self.cover.config(image=self.art,text='')
     def build_player(self):
         card=ttk.Frame(self.player,style='Card.TFrame',padding=10); card.pack(fill='x',pady=(0,10))
         heading=ttk.Frame(card,style='Card.TFrame',borderwidth=0); heading.pack(fill='x',pady=(0,5))
@@ -1486,7 +1501,7 @@ class App:
         text={'playing':tr('●  Afspiller'),'paused':tr('Ⅱ  Pause'),'stopped':tr('■  Stoppet'),'buffering':tr('◌  Indlæser …'),'offline':tr('●  Forbindelse mistet'),'unknown':tr('●  Afventer WiiM')}[state]
         self.playback_label.config(text=text,style='Connected.TLabel' if state=='playing' else 'CardMuted.TLabel')
         if state!='playing': self.stop_wave()
-        if state in ('offline','stopped') and self.song_info!=('',''):
+        if state in ('offline','stopped') and (self.song_info!=('','') or self.cover_station):
             self.show_radio_album('')
             if self.radio_current: self.artist.config(text=radio_description(self.radio_current))
         if changed: self.draw_wave()
@@ -1628,7 +1643,7 @@ class App:
             if title==tr('Ingen titel') or re.search(r'(?:^|/)[0-9]+\.[a-z0-9]+$',str(title)): title=local_title
             self.track.config(text=title); self.artist.config(text=' • '.join(filter(None,[artist,album,tr('Musik på pc')]))); self.show_local_cover(self.local_queue[self.local_index])
         station=None if local_title else station_match(s,meta)
-        # A known station takes precedence over album art. On external source changes,
+        # Keep the station identity while showing track artwork. On source changes,
         # discard our last selection; many radio streams have no station metadata.
         mode=str(s.get('mode','')); previous_mode=getattr(self,'radio_mode',None)
         self.radio_mode=mode
@@ -1762,14 +1777,18 @@ class App:
         size=int(min(w*.49,h*.95) if local_art else min(w*.43,h*.88))
         x=size+max(24,int(w*.05))
         avail=w-x-12
-        if self.cover_station:
+        self.full_cover=None
+        if self.cover_station and self.album_image is not None:
+            self.full_cover=ImageTk.PhotoImage(ImageOps.fit(self.album_image,(size,size)))
+            self.full_logo=None
+        elif self.cover_station:
             self.full_logo=ImageTk.PhotoImage(self.logo_image(self.cover_station,size))
         elif local_art:
             self.full_logo=ImageTk.PhotoImage(ImageOps.contain(self.pc_art_image,(size,size)))
         elif self.art:
             self.full_logo=ImageTk.PhotoImage(ImageOps.contain(ImageTk.getimage(self.art),(size,size)))
         else: self.full_logo=None
-        if self.full_logo: c.create_image(size//2,h//2,image=self.full_logo)
+        if self.full_cover or self.full_logo: c.create_image(size//2,h//2,image=self.full_cover or self.full_logo)
         else: c.create_text(size//2,h//2,text='♫',fill=self.accent,font=('Sans',size//3))
         artist,title=self.song_info
         radio=bool(artist or title)
@@ -1782,12 +1801,6 @@ class App:
             if not value: continue
             item=c.create_text(x,y,text=str(value)[:110],anchor='nw',width=avail,fill=color,font=('Sans',font,'bold'),tags='info')
             y=c.bbox(item)[3]+14
-        if self.album_image is not None:
-            length=min(300,int(h*.47),h-y-12,avail)
-            if length>48:
-                self.full_cover=ImageTk.PhotoImage(ImageOps.contain(self.album_image,(length,length)))
-                c.create_image(x,y,image=self.full_cover,anchor='nw',tags='info')
-                y+=length
         c.move('info',0,max(0,(h-y)//2))
 
     def pc_radio_track(self,station,meta):
@@ -1837,27 +1850,36 @@ class App:
         self.radio_album_url=key
         self.album_image=self.radio_album_art=None
         self.radio_album.config(image='',text='')
+        if self.radio_current:
+            if self.cover_station!=self.radio_current: self.show_station(self.radio_current)
+            else: self.paint_station()
         if not url and not online:
             if artist and title: self.radio_album.config(text=tr('Onlineopslag er slået fra'))
             return
         self.radio_album.config(text=tr('Søger efter albumcover …'))
         def work():
+            # A renderer may report the station logo as its albumArtURI for every song.
+            if online:
+                try:
+                    matched=nowplaying.lookup(artist,title)
+                    if matched is not None: return matched
+                except Exception:
+                    if not url: raise
             if url:
-                try: return nowplaying.decode(fetch(url,limit=2500000))
-                except Exception: pass
-            if online and self.radio_album_url==key: return nowplaying.lookup(artist,title)
+                return nowplaying.decode(fetch(url,limit=2500000))
+        def current():
+            return self.radio_album_url is key and self.radio_current==key[0] and self.cover_station==key[0]
         def done(im):
-            if self.radio_album_url!=key: return
+            if not current(): return
             if im is None:
                 self.cover_retry=time.monotonic()+50
                 self.radio_album.config(text=tr('Intet matchende cover · prøver igen'))
                 return
-            from PIL import ImageTk, ImageOps
             self.album_image=im
-            self.radio_album_art=ImageTk.PhotoImage(ImageOps.contain(im,(130,130)))
-            self.radio_album.config(image=self.radio_album_art,text='')
+            self.paint_station()
+            self.radio_album.config(text='')
         def failure(_):
-            if self.radio_album_url==key:
+            if current():
                 self.cover_retry=time.monotonic()+25
                 self.radio_album.config(text=tr('Coveropslag mislykkedes · prøver igen'))
         self.submit(work,done,failure)

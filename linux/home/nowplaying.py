@@ -76,7 +76,9 @@ def musicbrainz(artist,title):
 def decode(data):
     with Image.open(io.BytesIO(data)) as im:
         if im.width*im.height>16000000: raise ValueError('Size')
-        return ImageOps.contain(im.convert('RGBA'),(300,300),Image.Resampling.LANCZOS)
+        cover=im.convert('RGBA')
+        cover.thumbnail((600,600),Image.Resampling.LANCZOS)
+        return cover
 
 def simple(value):
     value=re.sub(r'\s*(?:\(|\[|-)?\s*(?:feat\.? |ft\.? |radio edit|remaster(?:ed)?\b).*$', '',value,flags=re.I)
@@ -92,6 +94,10 @@ def store_cover(artist,title):
         url=row.get('artworkUrl100','')
         u=urllib.parse.urlsplit(url)
         if u.scheme=='https' and (u.hostname or '').endswith('.mzstatic.com'):
+            large=re.sub(r'/100x100bb(?=\.)','/600x600bb',url)
+            if large!=url:
+                try: return decode(get(large,2500000))
+                except Exception: pass
             return decode(get(url,1500000))
     return None
 

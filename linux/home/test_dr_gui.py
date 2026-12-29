@@ -26,7 +26,11 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(w,'CFG',Path(tmp)/'confi
         app.pc_radio_track('DR P3',{})
         work,done,_=calls.pop()
         done(work())
-        assert app.album_image is not None
+        assert app.album_image is not None and app.art is app.radio_album_art
+        assert app.art.width()==w.MAIN_ART_SIZE
+        app.set_playback('stopped')
+        assert app.art is app.station_icon('DR P3',w.MAIN_ART_SIZE)
+        app.set_playback('playing')
         app.radio_current='DR P4 Syd'
         app.pc_radio_track('DR P4 Syd',{})
         assert app.album_image is None

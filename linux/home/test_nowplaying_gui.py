@@ -21,21 +21,30 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(w,'CFG',Path(tmp)/'confi
         assert app.album_image is None
         calls[-1][1](Image.new('RGB',(200,200),'blue'))
         assert app.album_image is not None and app.song_info==('Kunstner','En ny sang')
-        assert app.radio_album_art.width()==130 and app.radio_album_art.height()==130
+        assert app.art is app.radio_album_art and app.art.width()==app.art.height()==w.MAIN_ART_SIZE
+        assert str(app.cover.cget('image'))==str(app.art) and not app.radio_album.cget('image')
+        assert app.art is not app.station_icon('DR P4 Syd',w.MAIN_ART_SIZE)
+        song('Kunstner - En ny sang')
+        assert app.art is app.radio_album_art
         for width in (1000,1200):
             root.geometry(f"{width}x800"); root.update()
-            assert app.radio_album.winfo_height()>=130 and app.vol.winfo_ismapped()
-            assert app.radio_album.winfo_rooty()+130<=app.vol.winfo_rooty()
+            assert app.cover.winfo_ismapped() and app.vol.winfo_ismapped()
+            assert app.radio_album.winfo_height()<130
         app.toggle_full(); root.update()
         for i in range(4):
             app.graph_box.current(i); app.graph_box.event_generate('<<ComboboxSelected>>'); root.update()
             assert app.graph==i and app.full_wave.find_withtag('wave')
         root.after(300,root.quit); root.mainloop()
-        assert app.full_cover and app.full_logo
-        assert app.full_cover.width()==min(300,int(app.full_body.winfo_height()*.47))
+        assert app.full_cover and app.full_logo is None
+        assert app.full_cover.width()==int(min(app.full_body.winfo_width()*.43,app.full_body.winfo_height()*.88))
         app.exit_full()
+        app.open_mini(); root.update(); root.after(200,root.quit); root.mainloop()
+        from PIL import ImageTk
+        assert ImageTk.getimage(app.mini_art).getpixel((38,38))[:3]==(0,0,255)
+        app.restore_main(); root.update()
         song('DR P4 Syd')
         assert app.album_image is None and app.song_info==('','')
+        assert app.art is app.station_icon('DR P4 Syd',w.MAIN_ART_SIZE)
         app.toggle_full(); root.update(); root.after(300,root.quit); root.mainloop()
         if os.getenv('SNAP'): subprocess.run(['import','-window',str(app.full.winfo_id()),'/tmp/full.png'],check=True)
         app.full.event_generate('<Escape>'); root.update()

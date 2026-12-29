@@ -1,0 +1,38 @@
+name: Receiver audio self-test
+on:
+  push:
+    branches: [google-tv-1.2-audio-check]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test JNI, ALAC playback, service information and clean shutdown
+        working-directory: android/receiver
+        run: |
+          set -euo pipefail
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y libavutil-dev libavcodec-dev libplist-dev libssl-dev ffmpeg
+          mkdir ux
+          revision=$(awk '$2=="FDH2/UxPlay"{print $3}' deps.sh)
+          curl -fsSL "https://codeload.github.com/FDH2/UxPlay/tar.gz/$revision" | tar -xz --strip-components=1 -C ux
+          U=ux/lib
+          defs=-DPLIST_210
+          if pkg-config --atleast-version=2.3.0 libplist-2.0; then defs="$defs -DPLIST_230"; fi
+          cc -std=gnu11 -Wno-error=incompatible-pointer-types -fPIC -O2 -DNDEBUG -D_GNU_SOURCE -DNOHOLD $defs -DOPENSSL_API_COMPAT=0x10101000L -DSTANDALONE -DTARGET_POSIX -D_LINUX -D_REENTRANT -D_FILE_OFFSET_BITS=64 \
+            -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" -I"$U" -I"$U/llhttp" -I"$U/playfair" -I"$U/fairplay_v2" \
+            "$U"/*.c "$U"/llhttp/*.c "$U"/playfair/*.c "$U"/fairplay_v2/*.c check-native.c \
+            -shared -Wl,--no-undefined -lavcodec -lavutil -lplist-2.0 -lcrypto -ldl -lz -lm -pthread -o libhapair.so
+          ffmpeg -v error -f lavfi -i 'sine=frequency=440:sample_rate=44100' -t 0.00798 -ac 2 -c:a alac -y signal.m4a
+          ffmpeg -v error -i signal.m4a -map 0:a -c copy -f data -y sample.alac
+          ffmpeg -v error -i signal.m4a -f s16le -y expected.pcm
+          javac -d . AirReceiver.java ../app/src/main/java/dk/hduus/homeaudio/AirData.java
+          timeout 25 java -ea -Djava.library.path=. dk.hduus.homeaudio.AirReceiver

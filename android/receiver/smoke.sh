@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -euo pipefail
-app=dk.hduus.homeaudio.tv.airtest
+app=dk.hduus.homeaudio.tv
 adb install --no-incremental -r android/app/build/outputs/apk/debug/app-debug.apk
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 1
@@ -11,7 +11,7 @@ cat > AndroidManifest.xml <<'XML'
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dk.hduus.tvcheck">
 <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="31"/>
 <application android:hasCode="true"/>
-<instrumentation android:name=".Check" android:targetPackage="dk.hduus.homeaudio.tv.airtest"/>
+<instrumentation android:name=".Check" android:targetPackage="dk.hduus.homeaudio.tv"/>
 </manifest>
 XML
 cat > Check.java <<'JAVA'

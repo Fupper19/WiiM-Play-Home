@@ -111,7 +111,7 @@ public final class AirReceiver extends Activity {
  public void onWindowFocusChanged(boolean yes){super.onWindowFocusChanged(yes);if(yes)immersive();}
  void about(){
   new AlertDialog.Builder(this).setTitle("AirPlay · Home Audio TV 1.2")
-   .setMessage("UxPlay · FDH2 (GPL-3.0)\nFFmpeg · ALAC (LGPL-2.1+)\nOpenSSL (Apache-2.0)\nlibplist (LGPL-2.1+)\n\ngithub.com/Fupper19/WiiM-Play-Home/tree/google-tv-1.2-test/android/receiver")
+   .setMessage("UxPlay · FDH2 (GPL-3.0)\nFFmpeg · ALAC (LGPL-2.1+)\nOpenSSL (Apache-2.0)\nlibplist (LGPL-2.1+)\n\ngithub.com/Fupper19/WiiM-Play-Home/tree/google-tv-1.2/android/receiver")
    .setPositiveButton("OK",null).show();
  }
  void error(){if(!closed)state.setText(tr("Kunne ikke starte AirPlay. Prøv igen.","Could not start AirPlay. Try again.","AirPlay konnte nicht starten."));}

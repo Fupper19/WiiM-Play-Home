@@ -1302,7 +1302,7 @@ private struct Station: Identifiable {
             finder.stop(); scanning = false
             if !busy && !remoteOutput && av == nil {
                 if localIP(known), UserDefaults.standard.bool(forKey:"wiim.autoReconnect") { connect(known) }
-                else { status = candidates.isEmpty ? "Ingen enheder fundet. Indtast WiiM's IP-adresse manuelt." : "Vælg en enhed for at oprette forbindelse." }
+                else { status = candidates.isEmpty ? "Klar til afspilning på Apple TV" : "Vælg en enhed for at oprette forbindelse." }
             }
         }
     }
@@ -1640,6 +1640,11 @@ private struct StationArt: View {
         }.frame(width: size, height: size)
     }
 }
+private struct SidebarButton:ButtonStyle {
+    func makeBody(configuration:Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.72 : 1)
+    }
+}
 private enum RemoteFocus: Hashable {
     case menu(Page)
     case entry
@@ -1667,7 +1672,7 @@ private struct HomeView: View {
     }
     private var entryTitle:String {
         switch page {
-        case .home: return "Fuld skærm"
+        case .home: return "Fuldskærm"
         case .radio,.favorites: return "Søg efter radiostation"
         case .music: return "Find musik på lokalnettet"
         case .sound: return "Hent lyd og enhedsindstillinger"
@@ -1690,7 +1695,7 @@ private struct HomeView: View {
     private var contentHeader: some View {
         HStack(spacing:18) {
             Button { entryAction() } label: {
-                Label(tr(entryTitle),systemImage:page == .home ? "arrow.up.left.and.arrow.down.right" : page.symbol).font(.headline).lineLimit(1).minimumScaleFactor(0.75)
+                Label(tr(entryTitle),systemImage:page == .home ? "arrow.up.left.and.arrow.down.right" : page.symbol).font(.system(size:30,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.75)
             }.buttonStyle(.bordered).focused($remoteFocus,equals:.entry)
             .onMoveCommand { direction in
                 switch direction {
@@ -1828,7 +1833,7 @@ private struct HomeView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Label(player.output, systemImage: player.connected || player.renderer != nil ? "hifispeaker" : "appletv")
                         .font(.headline)
-                    Text(tr(player.status)).font(.caption).lineLimit(1).frame(maxWidth:580,alignment:.leading)
+                    Text(tr(player.status)).font(.caption).lineLimit(1).minimumScaleFactor(0.75).frame(maxWidth:580,alignment:.leading)
                 }
             }.buttonStyle(.bordered)
         }.padding(10).background(side, in: RoundedRectangle(cornerRadius: 14))
@@ -1840,14 +1845,14 @@ private struct HomeView: View {
                     ForEach(Page.allCases,id:\.self) { item in
                         Button { enter(item) } label: {
                             HStack(spacing:12) {
-                                Image(systemName:item.symbol).frame(width:30)
+                                Image(systemName:item.symbol).font(.system(size:26,weight:.medium)).frame(width:33)
                                 Text(tr(item.rawValue)).font(.system(size:30,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.7)
                                 Spacer(minLength:0)
-                                Image(systemName:"chevron.right").font(.caption2)
+                                Image(systemName:"chevron.right").font(.system(size:20,weight:.medium))
                             }.padding(.horizontal,12).frame(height:60)
                             .foregroundStyle(remoteFocus == .menu(item) ? Color.black : Color.primary)
                             .background(remoteFocus == .menu(item) ? accent : page == item ? accent.opacity(0.18) : Color.clear,in:RoundedRectangle(cornerRadius:10))
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(SidebarButton())
                         .focused($remoteFocus,equals:.menu(item))
                         .onMoveCommand { direction in moveMenu(item,direction) }
                     }
@@ -1924,7 +1929,7 @@ private struct HomeView: View {
                 if !artInfo.isEmpty {
                     Text(artInfo).font(.system(size:large ? 38 : 32,weight:.medium)).lineLimit(2).minimumScaleFactor(0.75)
                 }
-                Text(player.output+"   ·   "+tr(player.status)).font(.caption).foregroundStyle(accent).lineLimit(1)
+                Text(player.output+"   ·   "+tr(player.status)).font(.caption).foregroundStyle(accent).lineLimit(1).minimumScaleFactor(0.75)
                 if spectrum {
                     TVScope(style:style,tint:accent,read:{ player.waveMeter.snapshot() },playing:player.audible)
                         .frame(height:style >= 4 ? (large ? 270 : 192) : (large ? 182 : 108))

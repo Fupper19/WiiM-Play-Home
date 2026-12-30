@@ -31,6 +31,8 @@ enum TVStrings {
         "Vælg lydgrafik": ["Choose visualizer","Visualisierung wählen"],
         "LIVE viser målt lyd. DEMO er en animation.": ["LIVE shows measured audio. DEMO is an animation.","LIVE zeigt die gemessene Lautstärke. DEMO ist eine Animation."],
         "Ny version": ["New version","Neue Version"],
+        "Klar til afspilning på Apple TV": ["Ready to play on Apple TV","Bereit für die Wiedergabe auf Apple TV"],
+        "Fuldskærm": ["Full screen","Vollbild"],
         "Fuld skærm": ["Full screen", "Vollbild"],
         "Til menu": ["Back to menu", "Zum Menü"],
         "Hent lyd og enhedsindstillinger": ["Load sound and device settings", "Klang und Geräteeinstellungen laden"],

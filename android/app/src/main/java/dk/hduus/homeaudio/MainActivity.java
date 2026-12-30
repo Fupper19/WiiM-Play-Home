@@ -178,7 +178,7 @@ default:return 0;}}
  android.graphics.drawable.Drawable art=artImage.getDrawable();
  accent(art instanceof android.graphics.drawable.BitmapDrawable?((android.graphics.drawable.BitmapDrawable)art).getBitmap():null);
  }if(mini!=null)mini.setText((playing?"▶  ":"Ⅱ  ")+title.getText());}
- void about(){new AlertDialog.Builder(this).setTitle("Home Audio Player TV 1.2").setMessage("unofficial controller for wiim devices\n\n"+tr("Udviklet af HDUUS i samarbejde med ChatGPT","Developed by HDUUS with ChatGPT","Entwickelt von HDUUS mit ChatGPT")+"\nGPL v3+").setPositiveButton("OK",null).show();}
+ void about(){new AlertDialog.Builder(this).setTitle("Home Audio Player TV 1.3").setMessage("unofficial controller for wiim devices\n\n"+tr("Udviklet af HDUUS i samarbejde med ChatGPT","Developed by HDUUS with ChatGPT","Entwickelt von HDUUS mit ChatGPT")+"\nGPL v3+").setPositiveButton("OK",null).show();}
  @Override public void onCreate(Bundle b){super.onCreate(b);
   television=tvMode();
   audio=(AudioManager)getSystemService(AUDIO_SERVICE);setVolumeControlStream(AudioManager.STREAM_MUSIC);
@@ -226,7 +226,7 @@ default:return 0;}}
    if(!ip.isEmpty()){output.setText(tr("Lydudgang: WiiM ","Output: WiiM ","Ausgabe: WiiM ")+ip);schemes.put(ip,b.getString("scheme","https"));if(!current.isEmpty())title.setText(current);refreshArt();}
   }
   if(!current.isEmpty()){title.setText(current);refreshArt();}
-  autoConnect=ip.isEmpty()&&!prefs.getString("lastAddress","").isEmpty();checkUpdates(false);readLibrary(false);scan(false);home();if(b!=null&&"settings".equals(b.getString("page")))settings();bindService(new Intent(this,PlaybackService.class),connection,Context.BIND_AUTO_CREATE);handler.postDelayed(poll,2500);
+  autoConnect=ip.isEmpty()&&!prefs.getString("lastAddress","").isEmpty();readLibrary(false);scan(false);home();if(b!=null&&"settings".equals(b.getString("page")))settings();bindService(new Intent(this,PlaybackService.class),connection,Context.BIND_AUTO_CREATE);handler.postDelayed(poll,2500);
  }
  void attach(LinearLayout target,View v,LinearLayout.LayoutParams p){if(v.getParent() instanceof android.view.ViewGroup)((android.view.ViewGroup)v.getParent()).removeView(v);target.addView(v,p);}
  boolean autoConnect;
@@ -480,7 +480,7 @@ default:return 0;}}
   if(!Renderer.other(ip)&&(!streaming()||playback.index<0)&&!"stop".equals(j.optString("status"))){
    String a=ip,station=current;
    if(!metaBusy&&SystemClock.elapsedRealtime()>=nextMeta){
-    metaBusy=true;nextMeta=SystemClock.elapsedRealtime()+12000;
+    metaBusy=true;nextMeta=SystemClock.elapsedRealtime()+4000;
     background.execute(()->{
      try{
       JSONObject m=new JSONObject(request(a,schemes.getOrDefault(a,"https"),"getMetaInfo")).optJSONObject("metaData");
@@ -488,7 +488,7 @@ default:return 0;}}
        String q=quality(m);
        String title=m.optString("title",m.optString("Title"));
        String song=PlayerTools.song(PlayerTools.decode(m.optString("artist",m.optString("Artist"))),PlayerTools.decode(title));
-       String coverURL=m.optString("albumArtURI",m.optString("albumArtUrl",m.optString("artUrl")));
+       String coverURL=WiiMView.cover(m);
        ui(()->{if(a.equals(ip)&&current.equals(station)&&playing){
         if(!title.equals(station))extraSong=song;
         if(isStation()&&(coverURL.startsWith("https://")||coverURL.startsWith("http://"+a+"/")||coverURL.startsWith("http://"+a+":")))pictures.wiimArt=coverURL;
@@ -775,6 +775,7 @@ default:return 0;}}
   Button toggle=button(full?"×":"⛶",this::expand);
   toggle.setTextSize(22);toggle.setContentDescription(full?tr("Luk fuldskærm","Exit fullscreen","Vollbild beenden"):tr("Fuldskærm","Fullscreen","Vollbild"));
   if(television&&!full)top.addView(airButton(),new LinearLayout.LayoutParams(dp(102),dp(44)));
+  if(television)top.addView(button("WiiM",()->new WiiMView(this)),new LinearLayout.LayoutParams(dp(78),dp(44)));
   top.addView(visuals());top.addView(toggle,new LinearLayout.LayoutParams(dp(48),dp(44)));body.addView(top);
   LinearLayout options=row();
   speakerButton=button("",()->{if(Renderer.other(ip))volumeDialog();else speakers.open(ip);});weighted(options,speakerButton);updateOutput();

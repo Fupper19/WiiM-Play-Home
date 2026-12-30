@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package dk.hduus.homeaudio;
+
+import android.app.*;
+import android.graphics.*;
+import android.view.*;
+import android.widget.*;
+import java.util.*;
+import java.util.concurrent.*;
+import org.json.*;
+
+final class WiiMView {
+ final MainActivity a;
+ final Dialog screen;
+ final ImageView image;
+ final TextView room,title,artist,details;
+ final Button picker;
+ final ExecutorService pool=Executors.newFixedThreadPool(5);
+ final Set<String> pending=new HashSet<>();
+ final Map<String,State> rooms=new LinkedHashMap<>();
+ String pinned="",selected="",artKey="";
+ long sequence,refresh;
+ int generation;
+ boolean closed;
+ static class State {
+  boolean playing;
+  long started;
+  String track="",artist="",quality="",url="",station="",source="";
+  Map<String,String> members=new LinkedHashMap<>();
+ }
+ static String value(JSONObject m,String... keys){
+  for(String key:keys)for(Iterator<String> it=m.keys();it.hasNext();){
+   String k=it.next();
+   if(key.equalsIgnoreCase(k.trim())&&!m.isNull(k)){
+    String s=m.optString(k,"").trim();
+    if(!s.isEmpty()&&!"null".equalsIgnoreCase(s))return s;
+   }
+  }
+  return "";
+ }
+ static String cover(JSONObject m){return value(m,"albumArtURL","albumArtURI","artUrl","coverUrl","picurl");}
+ static String choose(Map<String,State> map,String pin,String previous){
+  Map<String,String> leaders=new HashMap<>();
+  for(Map.Entry<String,State> e:map.entrySet())if(e.getValue().playing)
+   for(String member:e.getValue().members.keySet())leaders.put(member,e.getKey());
+  if(!pin.isEmpty())return leaders.getOrDefault(pin,pin);
+  String best="";long newest=-1;
+  for(Map.Entry<String,State> e:map.entrySet()){
+   State s=e.getValue();
+   if(s.playing&&!leaders.containsKey(e.getKey())&&(s.started>newest||s.started==newest&&previous.equals(e.getKey()))){
+    newest=s.started;best=e.getKey();
+   }
+  }
+  return best;
+ }
+ String t(String da,String en,String de){return a.tr(da,en,de);}
+ WiiMView(MainActivity host){
+  a=host;
+  screen=new Dialog(a,android.R.style.Theme_Material_NoActionBar_Fullscreen);
+  LinearLayout root=a.row();root.setBackgroundColor(Color.rgb(8,19,29));root.setGravity(Gravity.CENTER_VERTICAL);
+  int pad=a.dp(26);root.setPadding(pad,pad,pad,pad);
+  image=new ImageView(a);image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+  root.addView(image,new LinearLayout.LayoutParams(0,-1,42));
+  LinearLayout info=a.column();info.setGravity(Gravity.CENTER_VERTICAL);info.setPadding(pad,0,0,0);
+  root.addView(info,new LinearLayout.LayoutParams(0,-1,58));
+  room=a.text("",17,a.mint);title=a.text("",30,Color.WHITE);title.setTypeface(null,1);
+  artist=a.text("",22,Color.WHITE);details=a.text("",15,a.muted);
+  for(TextView v:new TextView[]{room,title,artist,details}){
+   v.setMaxLines(v==title||v==room?2:1);v.setEllipsize(android.text.TextUtils.TruncateAt.END);info.addView(v);
+  }
+  picker=a.button("",this::pick);info.addView(picker);
+  info.addView(a.button(t("Søg efter WiiM","Scan for WiiM","WiiM suchen"),()->a.scan(false)));
+  screen.setContentView(root);
+  screen.setOnDismissListener(d->{closed=true;a.handler.removeCallbacks(tick);pool.shutdownNow();generation++;});
+  screen.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+  screen.show();picker.requestFocus();render();tick.run();
+ }
+ String name(String ip){return a.names.getOrDefault(ip,ip);}
+ Set<String> addresses(){
+  Set<String> set=new LinkedHashSet<>(a.devices);
+  if(MainActivity.privateIp(a.ip))set.add(a.ip);
+  set.removeIf(x->!MainActivity.privateIp(x));return set;
+ }
+ void pick(){
+  List<String> ids=new ArrayList<>(addresses());
+  for(State s:rooms.values())for(String id:s.members.keySet())if(!ids.contains(id))ids.add(id);
+  ids.add(0,"");
+  List<String> labels=new ArrayList<>();labels.add(t("Automatisk","Automatic","Automatisch"));
+  for(String id:ids.subList(1,ids.size())){
+   State s=rooms.get(choose(rooms,id,selected));
+   labels.add((s!=null&&s.playing?"▶  ":"")+a.device(id));
+  }
+  new AlertDialog.Builder(a).setSingleChoiceItems(labels.toArray(new String[0]),ids.indexOf(pinned),
+   (d,i)->{pinned=ids.get(i);d.dismiss();render();}).show();
+ }
+ JSONObject read(String id,String cmd)throws Exception{
+  return new JSONObject(a.request(id,a.schemes.getOrDefault(id,"https"),cmd));
+ }
+ State fetch(String id){
+  State s=new State();
+  try{
+   JSONObject j=read(id,"getPlayerStatus");
+   String status=value(j,"status");
+   s.playing="play".equalsIgnoreCase(status)||"playing".equalsIgnoreCase(status);
+   if(!s.playing)return s;
+   s.source=Speaker.source(j.optString("mode"));
+   JSONObject m=null;
+   try{JSONObject data=read(id,"getMetaInfo");m=data.optJSONObject("metaData");if(m==null)m=data.optJSONObject("metadata");}catch(Exception ignored){}
+   if(m==null)m=new JSONObject();
+   s.track=PlayerTools.decode(value(m,"title"));
+   if(s.track.isEmpty())s.track=PlayerTools.decode(value(j,"title"));
+   s.artist=PlayerTools.decode(value(m,"artist"));
+   if(s.artist.isEmpty())s.artist=PlayerTools.decode(value(j,"artist"));
+   s.station=value(m,"station","radioName","stationName");
+   if(s.station.isEmpty())s.station=PlayerTools.decode(value(j,"radioName","station","stationName"));
+   s.url=cover(m);if(s.url.isEmpty())s.url=cover(j);
+   s.quality=a.quality(m);if(s.quality.isEmpty())s.quality=a.quality(j);
+   String bits=value(m,"bitDepth");if(bits.matches("[1-9][0-9]?"))s.quality+="  "+bits+" bit";
+   if(s.artist.isEmpty()){
+    String[] p=Artwork.parse(s.station,s.track).split(" — ",2);
+    if(p.length==2){s.artist=p[0];s.track=p[1];}
+   }
+   JSONArray list=read(id,"multiroom:getSlaveList").optJSONArray("slave_list");
+   if(list!=null)for(int i=0;i<list.length();i++){
+    JSONObject member=list.getJSONObject(i);String ip=member.optString("ip");
+    if(MainActivity.privateIp(ip)&&!id.equals(ip))s.members.put(ip,member.optString("name",ip));
+   }
+  }catch(Exception ignored){}
+  return s;
+ }
+ final Runnable tick=new Runnable(){
+  public void run(){
+   if(closed)return;
+   if(a.foregroundUI){
+    long round=++sequence;
+    Set<String> ids=addresses();
+    rooms.keySet().retainAll(ids);
+    for(String id:ids)if(pending.add(id))pool.execute(()->{
+     State fresh=fetch(id);
+     a.ui(()->{
+      if(closed)return;
+      pending.remove(id);
+      State old=rooms.get(id);
+      fresh.started=old!=null&&old.playing?old.started:round;
+      rooms.put(id,fresh);a.names.putAll(fresh.members);render();
+     });
+    });
+    render();
+   }
+   a.handler.postDelayed(this,3500);
+  }
+ };
+ void render(){
+  selected=choose(rooms,pinned,selected);
+  State s=rooms.get(selected);
+  picker.setText(t("Vælg rum","Choose room","Raum wählen")+"   ·   "+(pinned.isEmpty()?t("Automatisk","Automatic","Automatisch"):name(pinned)));
+  if(s==null||!s.playing){
+   room.setText(pinned.isEmpty()?"WiiM":name(pinned));
+   title.setText(t("Venter på musik","Waiting for music","Warte auf Musik"));
+   artist.setText("");details.setText(t("Fundet","Found","Gefunden")+"  ·  "+addresses().size());
+   if(!artKey.equals("idle")){generation++;artKey="idle";image.setImageResource(R.drawable.logo);}
+   return;
+  }
+  room.setText(name(selected)+(s.members.isEmpty()?"":"  +  "+String.join("  +  ",s.members.values())));
+  String station=s.station;
+  if(station.isEmpty()&&selected.equals(a.ip)&&a.isStation())station=a.current;
+  title.setText(s.track.isEmpty()?(station.isEmpty()?t("Afspiller","Playing","Wiedergabe"):station):s.track);
+  artist.setText(s.artist);details.setText((s.source+"   "+s.quality).trim());
+  String key=selected+"\n"+s.track+"\n"+s.artist+"\n"+s.url+"\n"+station;
+  if(key.equals(artKey)&&android.os.SystemClock.elapsedRealtime()<refresh)return;
+  artKey=key;refresh=Long.MAX_VALUE;int ticket=++generation;
+  int logo=a.logoFor(station);if(logo==0)logo=a.logoFor(s.track);
+  image.setImageResource(logo==0?R.drawable.logo:logo);
+  if(!a.pictures.enabled())return;
+  String host=selected;
+  a.background.execute(()->{
+   Bitmap b=null;
+   if(s.url.startsWith("https://")||s.url.startsWith("http://"+host+"/")||s.url.startsWith("http://"+host+":"))
+    try{b=Artwork.decode(Artwork.get(s.url));}catch(Exception ignored){}
+   if(b==null&&!s.track.isEmpty()&&!s.artist.isEmpty())b=Artwork.online(PlayerTools.song(s.artist,s.track));
+   Bitmap result=b;
+   a.ui(()->{if(!closed&&ticket==generation){
+    if(result!=null)image.setImageBitmap(result);else refresh=android.os.SystemClock.elapsedRealtime()+60000;
+   }});
+  });
+ }
+}

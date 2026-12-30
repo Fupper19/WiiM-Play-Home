@@ -1,8 +1,21 @@
-# Home Audio Player for Apple TV · 1.4.1 Beta
+# Home Audio Player for Apple TV · 1.5 Beta
 
 Native SwiftUI tvOS app, minimum tvOS 17. Made for Siri Remote.
 Independent unofficial WiiM controller. GPL-3.0-or-later.
 Original WiiM Play: Scott Shumate (ShumaTech). Further development HDUUS with ChatGPT.
+
+## Nyt i 1.5
+
+Hjem viser cover eller radiologo ved siden af titel, kunstner og afspilningsknapper. Tryk på billedet for at skifte til fuld skærm. Fjernbetjeningens afspilningsknap skifter mellem start og pause. Vælg lydgrafik øverst for at skifte mellem VU i rav eller nat, søjler, spejl, bølger og prikker. LIVE bygger på lydprøver fra afspilleren. DEMO er en animation, når måling mangler. Ved ekstern radio kan en ekstra lydløs strøm give en tidsforskel.
+
+- En DLNA-sang starter en midlertidig kø af de indlæste numre i mappen. Brug Vis flere, hvis mappen er større. Den gemte kø bevares.
+- Vælg lydudgang i toppen for at flytte en aktiv radiokanal eller et tilgængeligt musiklink til Apple TV, WiiM eller en DLNA-afspiller med AVTransport. Spoling, lydstyrke og automatisk skift af nummer afhænger af enheden. Ved Apple TV-afspilning af SMB-filer ligger filen lokalt og kan ikke flyttes. Multirum og EQ kræver en kompatibel WiiM.
+- DR-kanaler bruger også DR's programdata. Hvis et cover mangler, kan appen søge hos Apple med kunstner og sangtitel. Dette kan slås fra i Indstillinger.
+- Brug AirPlay i iPhonens Kontrolcenter til lyd direkte til Apple TV. Den indbyggede modtager i tvOS håndterer dette uden for appens lydmåling.
+- Appen søger automatisk efter nye tvOS-udgivelser på GitHub en gang i døgnet, når appen er aktiv. Betaudgaven kan også finde nye betaer. Brug Indstillinger til at slå funktionen fra eller tjekke straks. Ved en ny version kan du scanne QR-koden og hente filen på iPhone. Installation kræver stadig signering, fx via KodiTVBox.
+- Byg med versionsnummer og tag som tvos-1.5-beta. Ved udgivelse skal filen hedde Home-Audio-Player-tvOS-1.5-beta-unsigned.ipa. Opdateringskontrollen sammenligner filnavnet uden forskel på store og små bogstaver og validerer linket til projektet.
+
+## Tidligere versioner
 
 ## Nyt i 1.4.1
 - Kompakt rullende menu med eksplicit tvOS-fokus: højre eller OK åbner det fremhævede menupunkt og fokuserer handlingsknappen, venstre returnerer fra handlingsknappen. Ned går til sidens første kontrol. Alle sider har en synlig tilbageknap.
@@ -53,7 +66,7 @@ Original WiiM Play: Scott Shumate (ShumaTech). Further development HDUUS with Ch
 - Afspil/pause, stop, WiiM-lydstyrke, favoritter og status.
 - Dansk brugerflade. Ingen konto, telemetri eller cloudserver.
 
-Beta: endnu ikke afprøvet på et fysisk Apple TV eller WiiM. Multirum, EQ, musikbibliotek og flere sprog er ikke implementeret i denne udgave. Søgning afhænger af netværket. Første HTTPS-forbindelse til den valgte lokale IP accepterer og gemmer enhedens certifikat; senere certifikatændringer afvises på samme port. HTTP kan bruges som alternativ af hensyn til ældre lokal WiiM-firmware og er ikke krypteret. Brug kun på et betroet lokalnetværk.
+Beta: endnu ikke afprøvet på et fysisk Apple TV eller WiiM. Søgning afhænger af netværket. Første HTTPS-forbindelse til den valgte lokale IP accepterer og gemmer enhedens certifikat; senere certifikatændringer afvises på samme port. HTTP kan bruges som alternativ af hensyn til ældre lokal WiiM-firmware og er ikke krypteret. Brug kun på et betroet lokalnetværk.
 
 ## Byg
 GitHub Actions bygger på macOS og pakker en **usigneret** tvOS-IPA som artifact. Den kan ikke installeres direkte.

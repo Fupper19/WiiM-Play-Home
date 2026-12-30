@@ -27,9 +27,9 @@ struct TVRelease: Decodable {
         for r in try JSONDecoder().decode([TVRelease].self,from:data) {
             guard !r.draft, beta || (!r.prerelease && !r.tag_name.contains("-beta")),
                   let v = rank(r.tag_name), high.lexicographicallyPrecedes(v) else { continue }
-            let prefix = "Home-Audio-Player-"+r.tag_name
+            let prefix = "home-audio-player-"+r.tag_name
             guard r.assets.contains(where:{ a in
-                (a.name == prefix+"-unsigned.ipa" || a.name == prefix+".ipa") && a.size > 0 &&
+                (a.name.lowercased() == prefix+"-unsigned.ipa" || a.name.lowercased() == prefix+".ipa") && a.size > 0 &&
                 a.browser_download_url == "https://github.com/\(project)/releases/download/\(r.tag_name)/\(a.name)"
             }) else { continue }
             high = v

@@ -833,7 +833,11 @@ private struct Station: Identifiable {
     }
     func setMirror(_ enabled:Bool) {
         mirrorEnabled = enabled; UserDefaults.standard.set(enabled,forKey:"tv.mirrorAudio")
-        if remoteOutput { stopAnalysis(); if enabled,let s = current,status == "Afspiller" { startMirror(s) } }
+        if remoteOutput {
+            let artist = radioArtist, song = radioSong
+            stopAnalysis(); radioSong = song; radioArtist = artist
+            if enabled,let s = current,audible { startMirror(s) }
+        }
     }
     func playSMBFile(_ url:URL,name:String) {
         if remoteOutput { useTV(resume:false) }
@@ -1415,7 +1419,9 @@ private struct Station: Identifiable {
             } catch { status = "Afspilningen kunne ikke flyttes"; return false }
             if !sameDevice { await stopPrevious(old,previous) }
             if let observer = endObserver { NotificationCenter.default.removeObserver(observer); endObserver = nil }
-            av?.pause(); av = nil; stopAnalysis()
+            av?.pause(); av = nil
+            let previousSong = radioSong, previousArtist = radioArtist
+            stopAnalysis(); radioSong = previousSong; radioArtist = previousArtist
             if let station = current { startMirror(station) }
             lastRemoteState = "play"
         } else {
@@ -1443,7 +1449,9 @@ private struct Station: Identifiable {
         let previous = renderer, old = endpoint
         let station = current, track = queueTrack, index = queueIndex, songs = sequence, i = sequenceIndex
         let move = audible && resume && (station != nil || track != nil)
+        let oldOutput = output
         let position = elapsed
+        if !resume && audible { Task { await stopPrevious(old,previous) } }
         clearTrack(); deviceDetails = ""; soundMessage = ""; roomMessage = ""; rooms = []; presets = []; bands = []
         UserDefaults.standard.set(false,forKey:"wiim.autoReconnect"); sleepTask?.cancel(); timerDeadline = nil
         av?.pause(); av = nil; endpoint = nil; renderer = nil; current = nil; artist = ""; output = "Apple TV"; status = "Lydudgang: Apple TV"; title = "Home Audio Player"
@@ -1462,7 +1470,13 @@ private struct Station: Identifiable {
                 if active.currentItem?.status == .failed { break }
                 try? await Task.sleep(nanoseconds:150_000_000)
             }
-            active.pause(); status = "Afspilningen kunne ikke flyttes"
+            active.pause(); av = nil; clearTrack()
+            endpoint = old; renderer = previous; output = oldOutput
+            if let station = station { current = station; title = station.name; startDR(station); startMirror(station) }
+            else if let track = track { showTrack(track,index); sequence = songs; sequenceIndex = i }
+            lastRemoteState = "play"; elapsed = position
+            UserDefaults.standard.set(old != nil,forKey:"wiim.autoReconnect")
+            status = "Afspilningen kunne ikke flyttes"
         }
     }
     func remote(_ cmd: String, station: Station? = nil) {
@@ -1502,6 +1516,10 @@ private struct Station: Identifiable {
         if renderer != nil { renderAction("Stop"); return }
         if endpoint != nil { remote("setPlayerCmd:stop"); return }
         av?.pause(); av = nil; status = "Stoppet"
+    }
+    func stopOwnedPlayback() {
+        guard current != nil || queueTrack != nil || av != nil else { return }
+        stop()
     }
     func changeVolume(_ delta: Int) {
         if renderer != nil {
@@ -1549,10 +1567,11 @@ private struct Station: Identifiable {
                     let name = decodeTitle(str(meta,"title").isEmpty ? str(meta,"Title") : str(meta,"title")), performer = decodeTitle(str(meta,"artist").isEmpty ? str(meta,"Artist") : str(meta,"artist"))
                     if current != nil { updateRadio(name,performer) } else { if !name.isEmpty { title = name }; if !performer.isEmpty { artist = performer } }
                     for key in ["albumArtURI","albumArtUrl","albumArtURL","artwork","cover","art_url","albumArt"] {
-                        if let url = mediaURL(str(meta,key)), url.scheme == "https" || url.host == e.ip { updateArtwork(url); break }
+                        if let url = mediaURL(str(meta,key)), url.scheme == "https" || url.host == e.ip { if current == nil || cover == nil { updateArtwork(url) }; break }
                     }
                 }
             }
+            guard marker == changing else { return }
             if !state.isEmpty { status = ["play":"Afspiller","playing":"Afspiller","pause":"Pause","stop":"Stoppet"][state] ?? state }
         } else if let av = av {
             let time = av.currentTime().seconds; elapsed = time.isFinite ? max(0,time) : 0
@@ -1653,7 +1672,7 @@ private struct HomeView: View {
         case .music: return "Find musik på lokalnettet"
         case .sound: return "Hent lyd og enhedsindstillinger"
         case .rooms: return "Hent rum"
-        case .settings: return "Find WiiM"
+        case .settings: return "Find enheder"
         }
     }
     private func entryAction() {
@@ -1671,7 +1690,7 @@ private struct HomeView: View {
     private var contentHeader: some View {
         HStack(spacing:18) {
             Button { entryAction() } label: {
-                Label(tr(entryTitle),systemImage:page.symbol).font(.headline)
+                Label(tr(entryTitle),systemImage:page == .home ? "arrow.up.left.and.arrow.down.right" : page.symbol).font(.headline).lineLimit(1).minimumScaleFactor(0.75)
             }.buttonStyle(.bordered).focused($remoteFocus,equals:.entry)
             .onMoveCommand { direction in
                 switch direction {
@@ -1706,12 +1725,13 @@ private struct HomeView: View {
     @StateObject private var updates = TVUpdates()
     @State private var showUpdate = false
     @State private var airInfo = false
+    @State private var showStyles = false
     @Environment(\.scenePhase) private var phase
     @AppStorage("autoUpdateTV") private var autoCheck = true
     @AppStorage("tv.lookup") private var lookup = true
     @AppStorage("tv.recent") private var recentName = ""
     @AppStorage("tv.scopeStyle") private var style = 4
-    private let styles = ["Søjler","Spejl","Bølge","Felter","VU · Classic","VU · Night"]
+    private let styles = ["Søjler","Spejl","Bølger","Prikker","VU · Rav","VU · Nat"]
     @State private var trackName = ""
     @State private var trackURL = ""
     @State private var m3uURL = ""
@@ -1765,6 +1785,9 @@ private struct HomeView: View {
         .onChange(of:player.currentStation?.name) { _,station in if let station { recentName = station } }
         .fullScreenCover(isPresented:$airInfo) { airHelp }
         .fullScreenCover(isPresented:$showUpdate) { if let r = updates.release { UpdateCard(release:r,language:language) } }
+        .onChange(of:phase) { _,state in
+            if state == .background { player.stopOwnedPlayback() }
+        }
         .task(id:phase) {
             guard phase == .active else { return }
             while !Task.isCancelled {
@@ -1799,13 +1822,13 @@ private struct HomeView: View {
             }
             Spacer()
             if let r = updates.release {
-                Button { showUpdate = true } label: { Label(r.tag_name,systemImage:"qrcode") }.buttonStyle(.borderedProminent)
+                Button { showUpdate = true } label: { Label(tr("Ny version")+" · "+String(r.tag_name.dropFirst(5)),systemImage:"qrcode") }.buttonStyle(.borderedProminent)
             }
             Button { enter(.settings) } label: {
                 VStack(alignment: .leading, spacing: 4) {
-                    Label(player.output, systemImage: player.connected ? "hifispeaker" : "appletv")
+                    Label(player.output, systemImage: player.connected || player.renderer != nil ? "hifispeaker" : "appletv")
                         .font(.headline)
-                    Text(tr(player.status)).font(.caption).lineLimit(1)
+                    Text(tr(player.status)).font(.caption).lineLimit(1).frame(maxWidth:580,alignment:.leading)
                 }
             }.buttonStyle(.bordered)
         }.padding(10).background(side, in: RoundedRectangle(cornerRadius: 14))
@@ -1859,10 +1882,15 @@ private struct HomeView: View {
     }
     private var styleButton: some View {
         Button {
-            if spectrum { style = (style+1)%6 } else { spectrum = true }
+            showStyles = true
         } label: {
-            Label(spectrum ? tr(styles[style]) : tr("Lydgrafik"),systemImage:"waveform").lineLimit(1)
+            Label(spectrum && styles.indices.contains(style) ? tr(styles[style]) : tr("Lydgrafik"),systemImage:"waveform").lineLimit(1)
         }.buttonStyle(.bordered)
+        .confirmationDialog(tr("Vælg lydgrafik"),isPresented:$showStyles,titleVisibility:.visible) {
+            ForEach(styles.indices,id:\.self) { i in Button(tr(styles[i])) { style = i; spectrum = true } }
+            Button(tr("Slå fra")) { spectrum = false }
+            Button(tr("Luk"),role:.cancel) { }
+        }
     }
     private var airButton:some View {
         Button { airInfo = true } label: { Label("AirPlay",systemImage:"airplayaudio") }.buttonStyle(.bordered)
@@ -2258,6 +2286,7 @@ private struct HomeView: View {
             Toggle(tr("Søg efter albumcover hos Apple"),isOn:$lookup)
             Text(tr("Kunstner og sangtitel bruges til opslaget.")).font(.caption).foregroundStyle(muted)
             styleButton
+            Text(tr("LIVE viser målt lyd. DEMO er en animation.")).font(.caption).foregroundStyle(muted)
             Text(tr("Sprog")).font(.title3.bold())
             HStack { ForEach(["da","en","de"],id:\.self) { l in Button(["da":"Dansk","en":"English","de":"Deutsch"][l] ?? l) { language = l }.tint(language == l ? accent : muted) } }
             Text(tr("Tema")).font(.title3.bold())

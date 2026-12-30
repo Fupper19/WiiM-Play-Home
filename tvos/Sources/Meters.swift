@@ -46,8 +46,8 @@ struct TVScope: View {
                     if i == 0 { wave.move(to:p) } else { wave.addLine(to:p) }
                 } else if style == 3 {
                     for n in 0...Int(h/12) {
-                        let rect = CGRect(x:x-dx*0.36,y:size.height-10-CGFloat(n)*12,width:dx*0.72,height:8)
-                        ctx.fill(Path(roundedRect:rect,cornerRadius:3),with:.color(n > Int(size.height/16) ? .orange : tint))
+                        let rect = CGRect(x:x-4,y:size.height-10-CGFloat(n)*12,width:8,height:8)
+                        ctx.fill(Path(ellipseIn:rect),with:.color(n > Int(size.height/16) ? .orange : tint))
                     }
                 } else {
                     let y = style == 1 ? (size.height-h)/2 : size.height-h

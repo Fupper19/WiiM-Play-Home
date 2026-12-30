@@ -15,4 +15,5 @@ assert(latest([fixture("tvos-2.0",false,"wrong.apk"),fixture("tvos-1.8",false,ni
 assert(latest([fixture("tvos-1.6-beta2",true),fixture("tvos-1.6-beta3",true)]) == "tvos-1.6-beta3")
 assert(latest([fixture("tvos-1.6-beta2",true),fixture("tvos-1.6")]) == "tvos-1.6")
 assert(RadioArt.key("P6 BEAT") == "p6beat")
-print("Eight update and metadata checks passed")
+assert(latest([fixture("tvos-1.6-beta",true,"Home-Audio-Player-tvOS-1.6-beta-unsigned.ipa")]) == "tvos-1.6-beta")
+print("Nine update and metadata checks passed")

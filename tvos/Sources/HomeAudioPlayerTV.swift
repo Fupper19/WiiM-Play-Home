@@ -183,7 +183,7 @@ private func discover(mediaServers: Bool = false) -> [DiscoveredDevice] {
         guard count > 0 else { continue }
         let raw = String(decoding: buffer.prefix(count), as: UTF8.self)
         let response = raw.lowercased()
-        guard response.hasPrefix("http/1."), mediaServers ? (response.contains("mediaserver") || response.contains("contentdirectory")) : (response.contains("mediarenderer") || response.contains("wiim") || response.contains("linkplay")) else { continue }
+        guard response.hasPrefix("http/1."), mediaServers ? (response.contains("mediaserver") || response.contains("contentdirectory")) : (response.contains("mediarenderer") || response.contains("avtransport") || response.contains("wiim") || response.contains("linkplay")) else { continue }
         var host = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
         _ = inet_ntop(AF_INET, &sender.sin_addr, &host, socklen_t(INET_ADDRSTRLEN))
         let ip = String(cString: host)
@@ -362,6 +362,70 @@ private func browseServer(_ server:MediaServer,_ id:String,_ offset:Int) async t
     let count = max(0,Int(fields.values["NumberReturned"] ?? "") ?? didl.entries.count)
     let total = max(count,Int(fields.values["TotalMatches"] ?? "") ?? count)
     return (didl.entries,count,total)
+}
+private struct TVRenderer: Equatable {
+    let name:String
+    let ip:String
+    let av:MediaServer
+    let audio:MediaServer?
+    static func ==(a:TVRenderer,b:TVRenderer) -> Bool { a.av.control == b.av.control }
+    static func find(_ d:DiscoveredDevice) async -> TVRenderer? {
+        guard let loc = d.location,let base = mediaURL(loc),base.host == d.ip,
+              let data = try? await lanRequest(URLRequest(url:base)) else { return nil }
+        let fields = XMLFields()
+        guard fields.read(data) else { return nil }
+        func service(_ kind:String) -> MediaServer? {
+            for s in fields.services {
+                guard let type = s["serviceType"], type.hasPrefix("urn:schemas-upnp-org:service:"+kind+":"),
+                      Int(type.split(separator:":").last ?? "") != nil,
+                      let path = s["controlURL"],let url = mediaURL(path,relativeTo:base),url.host == d.ip else { continue }
+                return MediaServer(name:fields.values["friendlyName"] ?? d.ip,ip:d.ip,control:url,service:type)
+            }
+            return nil
+        }
+        guard let av = service("AVTransport") else { return nil }
+        return TVRenderer(name:av.name,ip:d.ip,av:av,audio:service("RenderingControl"))
+    }
+    @discardableResult func send(_ action:String,_ args:String = "",volume:Bool = false) async throws -> [String:String] {
+        let target:MediaServer
+        if volume {
+            guard let audio = audio else { throw URLError(.unsupportedURL) }
+            target = audio
+        } else { target = av }
+        var req = URLRequest(url:target.control)
+        req.httpMethod = "POST"
+        req.setValue("text/xml; charset=\"utf-8\"",forHTTPHeaderField:"Content-Type")
+        req.setValue("\"\(target.service)#\(action)\"",forHTTPHeaderField:"SOAPACTION")
+        let body = "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:\(action) xmlns:u=\"\(xmlEscape(target.service))\"><InstanceID>0</InstanceID>\(args)</u:\(action)></s:Body></s:Envelope>"
+        req.httpBody = Data(body.utf8)
+        let data = try await lanRequest(req)
+        let fields = XMLFields()
+        guard fields.read(data), fields.values["errorCode"] == nil else { throw URLError(.badServerResponse) }
+        return fields.values
+    }
+    func play(_ url:URL,_ title:String,_ artist:String,_ art:URL?) async throws {
+        guard mediaURL(url.absoluteString) != nil else { throw URLError(.badURL) }
+        let uri = xmlEscape(url.absoluteString)
+        let image = art.map { "<upnp:albumArtURI>"+xmlEscape($0.absoluteString)+"</upnp:albumArtURI>" } ?? ""
+        let mime = ["flac":"audio/flac","m4a":"audio/mp4","wav":"audio/wav","aac":"audio/aac","m3u8":"application/vnd.apple.mpegurl"][url.pathExtension.lowercased()] ?? "audio/mpeg"
+        let meta = "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\"><item id=\"1\" parentID=\"0\" restricted=\"1\"><dc:title>\(xmlEscape(title))</dc:title><upnp:artist>\(xmlEscape(artist))</upnp:artist>\(image)<upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo=\"http-get:*:\(mime):*\">\(uri)</res></item></DIDL-Lite>"
+        let arg = "<CurrentURI>\(uri)</CurrentURI>"
+        do { try await send("SetAVTransportURI",arg+"<CurrentURIMetaData>\(xmlEscape(meta))</CurrentURIMetaData>") }
+        catch { try await send("SetAVTransportURI",arg+"<CurrentURIMetaData></CurrentURIMetaData>") }
+        try await send("Play","<Speed>1</Speed>")
+    }
+    func seek(_ seconds:Double) async throws {
+        let n = Int(seconds)
+        let time = String(format:"%02d:%02d:%02d",n/3600,(n/60)%60,n%60)
+        try await send("Seek","<Unit>REL_TIME</Unit><Target>\(time)</Target>")
+    }
+    static func seconds(_ time:String?) -> Double {
+        guard let s = time else { return 0 }
+        let parts = s.split(separator:":").compactMap{ Double($0) }
+        guard parts.count == 3 else { return 0 }
+        let n = parts[0]*3600+parts[1]*60+parts[2]
+        return n.isFinite && n >= 0 && n < 8640000 ? n : 0
+    }
 }
 private struct SMBEntry: Identifiable {
     let name: String
@@ -592,7 +656,7 @@ private final class AudioMeter {
         return Date().timeIntervalSince(stamp) < 0.8 ? sample : nil
     }
 }
-private func attachMeter(_ meter:AudioMeter,to item:AVPlayerItem) async {
+@MainActor private func attachMeter(_ meter:AudioMeter,to item:AVPlayerItem) async {
     guard let track = try? await item.asset.loadTracks(withMediaType:.audio).first else { return }
     let retained = Unmanaged.passRetained(meter)
     var callbacks = MTAudioProcessingTapCallbacks(
@@ -769,10 +833,10 @@ private struct Station: Identifiable {
     }
     func setMirror(_ enabled:Bool) {
         mirrorEnabled = enabled; UserDefaults.standard.set(enabled,forKey:"tv.mirrorAudio")
-        if connected { stopAnalysis(); if enabled,let s = current,status == "Afspiller" { startMirror(s) } }
+        if remoteOutput { stopAnalysis(); if enabled,let s = current,status == "Afspiller" { startMirror(s) } }
     }
     func playSMBFile(_ url:URL,name:String) {
-        if connected { useTV() }
+        if remoteOutput { useTV(resume:false) }
         playMusic(MusicTrack(name:name,url:url))
         temporaryMusic = url
     }
@@ -879,7 +943,7 @@ private struct Station: Identifiable {
     func clearQueue() { queueIndex = nil; queue = []; saveMusic() }
     private func resetCover() { artTask?.cancel(); artTask = nil; cover = nil; lastArtURL = ""; lastMeta = .distantPast; elapsed = 0; total = 0 }
     private func clearTrack() {
-        searchTask?.cancel(); radioTask?.cancel(); songID = ""; drExpiry = .distantPast
+        changing = UUID(); searchTask?.cancel(); radioTask?.cancel(); songID = ""; drExpiry = .distantPast
         sequence = []; sequenceIndex = nil
         stopAnalysis(); if let url = temporaryMusic { av?.pause(); av = nil; try? FileManager.default.removeItem(at:url); temporaryMusic = nil }
         if let observer = endObserver { NotificationCenter.default.removeObserver(observer); endObserver = nil }
@@ -888,13 +952,14 @@ private struct Station: Identifiable {
     func playMusic(_ track:MusicTrack,index:Int? = nil) {
         guard !busy else { return }
         clearTrack()
+        if let r = renderer { renderPlay(r,track:track,index:index); return }
         if let e = endpoint {
             busy = true
             Task {
                 defer { busy = false }
                 do {
                     guard accepted(try await command(e,"setPlayerCmd:play:"+track.url.absoluteString)) else { throw URLError(.badServerResponse) }
-                    showTrack(track,index); status = "Starter musik …"
+                    showTrack(track,index); lastRemoteState = "play"; status = "Starter musik …"
                 } catch { status = "WiiM afviste musiklinket" }
             }
         } else {
@@ -906,7 +971,7 @@ private struct Station: Identifiable {
             analyze(item,radio:false)
             endObserver = NotificationCenter.default.addObserver(forName:.AVPlayerItemDidPlayToEndTime,object:item,queue:.main) { [weak self] _ in
                 Task { @MainActor in
-                    guard let self = self,self.queueTrack?.id == track.id else { return }
+                    guard let self = self,self.queueTrack?.id == track.id,self.av?.currentItem === item else { return }
                     self.advance(1)
                 }
             }
@@ -944,6 +1009,7 @@ private struct Station: Identifiable {
     func seek(_ delta:Double) {
         guard total > 0, !busy else { return }
         let target = max(0,min(total,elapsed+delta))
+        if renderer != nil { renderAction("Seek",seek:target); return }
         if connected { remote("setPlayerCmd:seek:\(Int(target))") }
         else { av?.seek(to:CMTime(seconds:target,preferredTimescale:600)) }
     }
@@ -1216,6 +1282,11 @@ private struct Station: Identifiable {
         Task {
             let result = await Task.detached(priority:.userInitiated) { discover() }.value
             for device in result { addCandidate(device) }
+            renderers = []
+            await withTaskGroup(of:TVRenderer?.self) { group in
+                for d in result.prefix(32) { group.addTask { await TVRenderer.find(d) } }
+                for await item in group { if let item = item { renderers.append(item) } }
+            }
             let all = candidates
             for start in stride(from:0,to:all.count,by:6) {
                 let batch = Array(all[start..<min(start+6,all.count)])
@@ -1225,7 +1296,7 @@ private struct Station: Identifiable {
                 }
             }
             finder.stop(); scanning = false
-            if !busy && endpoint == nil {
+            if !busy && !remoteOutput && av == nil {
                 if localIP(known), UserDefaults.standard.bool(forKey:"wiim.autoReconnect") { connect(known) }
                 else { status = candidates.isEmpty ? "Ingen enheder fundet. Indtast WiiM's IP-adresse manuelt." : "Vælg en enhed for at oprette forbindelse." }
             }
@@ -1246,7 +1317,7 @@ private struct Station: Identifiable {
                     let id = str(j,"uuid") + str(j,"UUID")
                     let compatible = (model.contains("wiim") || model.contains("linkplay") || model.contains("muzo")) && (!id.isEmpty || j["firmware"] != nil || j["project"] != nil)
                     guard compatible || (!id.isEmpty && j["firmware"] != nil && !name.isEmpty && j["project"] != nil) else { continue }
-                    if endpoint != e { clearTrack(); av?.pause(); av = nil; current = nil; artist = ""; title = "" }; endpoint = e; ip = address; failures = 0
+                    guard await transfer(e,nil) else { return }; ip = address; failures = 0
                     let discoveredName = candidates.first(where: { $0.ip == address })?.name ?? ""
                     output = !name.isEmpty ? name : (!discoveredName.isEmpty ? discoveredName : "WiiM \(address)")
                     if let index = candidates.firstIndex(where: { $0.ip == address }) {
@@ -1255,17 +1326,144 @@ private struct Station: Identifiable {
                     UserDefaults.standard.set(address, forKey: "wiim.lastIP")
                     UserDefaults.standard.set(output,forKey:"wiim.lastName")
                     UserDefaults.standard.set(true,forKey:"wiim.autoReconnect"); uuid = id; presets = []; rooms = []; deviceDetails = ""; soundMessage = ""; roomMessage = ""
-                    bands = []; originalBands = []; status = "Forbundet"; if title.isEmpty || current == nil { title = output }
+                    bands = []; originalBands = []; status = "Forbundet"; if title.isEmpty || (current == nil && queueTrack == nil) { title = output }
                     return
                 }
             }
             status = "Ingen kompatibel WiiM fundet på \(address)."
         }
     }
-    func useTV() {
+    @Published var renderer:TVRenderer?
+    @Published var renderers:[TVRenderer] = []
+    private var changing = UUID()
+    private var remoteOutput:Bool { endpoint != nil || renderer != nil }
+    var volumeAvailable:Bool { connected || renderer?.audio != nil }
+    private func renderAction(_ action:String,_ args:String = "",level:Int? = nil,seek:Double? = nil) {
+        guard let r = renderer, !busy else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                if let time = seek { try await r.seek(time) }
+                else { try await r.send(action,args,volume:level != nil) }
+                if let value = level { volume = value }
+                if action == "Pause" { lastRemoteState = "pause"; status = "Pause"; mirror?.pause() }
+                if action == "Play" { lastRemoteState = "play"; status = "Afspiller"; mirror?.play() }
+                if action == "Stop" { status = "Stoppet" }
+            } catch { status = "DLNA-enheden afviste kommandoen" }
+        }
+    }
+    private func renderPlay(_ r:TVRenderer,station:Station? = nil,track:MusicTrack? = nil,index:Int? = nil) {
+        guard let url = station?.url ?? track?.url else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                try await r.play(url,station?.name ?? track?.name ?? "",track?.artist ?? "",track?.art)
+                if let station = station {
+                    current = station; title = station.name; artist = ""
+                    startMirror(station); startDR(station)
+                } else if let track = track { showTrack(track,index) }
+                lastRemoteState = "play"; status = "Afspiller"
+            } catch { status = "DLNA-enheden kunne ikke afspille linket" }
+        }
+    }
+    private func pollRenderer(_ r:TVRenderer) async {
+        let marker = changing
+        guard let state = try? await r.send("GetTransportInfo")["CurrentTransportState"],
+              !busy, renderer == r, marker == changing else { return }
+        let info = try? await r.send("GetPositionInfo")
+        guard !busy, renderer == r, marker == changing else { return }
+        let ending = state == "STOPPED" && lastRemoteState == "play" && total > 0 && elapsed >= total-5
+        if state == "PLAYING" {
+            status = "Afspiller"; lastRemoteState = "play"; mirror?.play()
+        } else if state == "PAUSED_PLAYBACK" {
+            status = "Pause"; lastRemoteState = "pause"; mirror?.pause()
+        } else if state == "STOPPED" {
+            status = "Stoppet"; lastRemoteState = "stop"; mirror?.pause()
+            if ending && nextAvailable { advance(1); return }
+        }
+        if let position = info {
+            elapsed = TVRenderer.seconds(position["RelTime"])
+            total = TVRenderer.seconds(position["TrackDuration"])
+        }
+        if r.audio != nil, let raw = try? await r.send("GetVolume","<Channel>Master</Channel>",volume:true)["CurrentVolume"],
+           let v = Int(raw), !busy, renderer == r, marker == changing { volume = min(100,max(0,v)) }
+    }
+    private func stopPrevious(_ e:Endpoint?,_ r:TVRenderer?) async {
+        if let e = e { _ = try? await command(e,"setPlayerCmd:stop") }
+        if let r = r { _ = try? await r.send("Stop") }
+    }
+    private func transfer(_ next:Endpoint?,_ target:TVRenderer?) async -> Bool {
+        guard next != endpoint || target != renderer else { return true }
+        let old = endpoint, previous = renderer
+        let sameDevice = (old?.ip ?? previous?.ip) == (next?.ip ?? target?.ip)
+        if audible, let url = current?.url ?? queueTrack?.url {
+            guard !url.isFileURL else { status = "SMB-filer kan kun afspilles på Apple TV"; return false }
+            let position = current == nil && elapsed > 1 && elapsed.isFinite && elapsed < 8640000 ? elapsed : 0
+            do {
+                if let e = next {
+                    guard accepted(try await command(e,"setPlayerCmd:play:"+url.absoluteString)) else { throw URLError(.badServerResponse) }
+                    if position > 0 {
+                        try? await Task.sleep(nanoseconds:750_000_000)
+                        _ = try? await command(e,"setPlayerCmd:seek:\(Int(position))")
+                    }
+                } else if let r = target {
+                    try await r.play(url,title,artist,queueTrack?.art ?? mediaURL(lastArtURL))
+                    if position > 0 { try? await r.seek(position) }
+                } else { return false }
+            } catch { status = "Afspilningen kunne ikke flyttes"; return false }
+            if !sameDevice { await stopPrevious(old,previous) }
+            if let observer = endObserver { NotificationCenter.default.removeObserver(observer); endObserver = nil }
+            av?.pause(); av = nil; stopAnalysis()
+            if let station = current { startMirror(station) }
+            lastRemoteState = "play"
+        } else {
+            clearTrack(); av?.pause(); av = nil; current = nil; artist = ""; title = ""
+        }
+        changing = UUID(); sleepTask?.cancel(); timerDeadline = nil
+        endpoint = next; renderer = target
+        return true
+    }
+    func selectRenderer(_ r:TVRenderer) {
         guard !busy else { return }
-        clearTrack(); deviceDetails = ""; soundMessage = ""; roomMessage = ""; rooms = []; presets = []; bands = []; UserDefaults.standard.set(false,forKey:"wiim.autoReconnect"); sleepTask?.cancel(); timerDeadline = nil
-        av?.pause(); av = nil; endpoint = nil; current = nil; artist = ""; output = "Apple TV"; status = "Lydudgang: Apple TV"; title = "Home Audio Player"
+        busy = true
+        Task {
+            defer { busy = false }
+            guard await transfer(nil,r) else { return }
+            UserDefaults.standard.set(false,forKey:"wiim.autoReconnect")
+            output = r.name; rooms = []; bands = []; presets = []; deviceDetails = ""; soundMessage = ""; roomMessage = ""
+            if title.isEmpty { title = output }
+            status = "DLNA · "+r.name
+        }
+    }
+    func useTV(resume:Bool = true) {
+        guard !busy else { return }
+        if !remoteOutput { UserDefaults.standard.set(false,forKey:"wiim.autoReconnect"); return }
+        let previous = renderer, old = endpoint
+        let station = current, track = queueTrack, index = queueIndex, songs = sequence, i = sequenceIndex
+        let move = audible && resume && (station != nil || track != nil)
+        let position = elapsed
+        clearTrack(); deviceDetails = ""; soundMessage = ""; roomMessage = ""; rooms = []; presets = []; bands = []
+        UserDefaults.standard.set(false,forKey:"wiim.autoReconnect"); sleepTask?.cancel(); timerDeadline = nil
+        av?.pause(); av = nil; endpoint = nil; renderer = nil; current = nil; artist = ""; output = "Apple TV"; status = "Lydudgang: Apple TV"; title = "Home Audio Player"
+        guard move else { return }
+        if let s = station { play(s) }
+        else if let t = track {
+            playMusic(t,index:index); sequence = songs; sequenceIndex = i
+            if position.isFinite,position > 1 { av?.seek(to:CMTime(seconds:position,preferredTimescale:600)) }
+        }
+        guard let active = av else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            for _ in 0..<80 {
+                if active.timeControlStatus == .playing { await stopPrevious(old,previous); return }
+                if active.currentItem?.status == .failed { break }
+                try? await Task.sleep(nanoseconds:150_000_000)
+            }
+            active.pause(); status = "Afspilningen kunne ikke flyttes"
+        }
     }
     func remote(_ cmd: String, station: Station? = nil) {
         guard let e = endpoint, !busy else { return }
@@ -1275,7 +1473,7 @@ private struct Station: Identifiable {
             do {
                 let r = try await command(e, cmd)
                 guard r.uppercased() == "OK" || str(json(r),"status").uppercased() == "OK" else { status = "WiiM afviste kommandoen"; return }
-                if let station = station { current = station; artist = ""; title = station.name; startMirror(station); startDR(station) }
+                if let station = station { lastRemoteState = "play"; current = station; artist = ""; title = station.name; startMirror(station); startDR(station) }
                 if cmd.hasPrefix("setPlayerCmd:vol:"), let v = Int(cmd.split(separator:":").last ?? "") { volume = v; if let i = rooms.firstIndex(where:{$0.ip == e.ip}) { rooms[i].volume = v } }
                 if cmd.hasPrefix("multiroom:SlaveVolume:") { let parts = cmd.split(separator:":"); if parts.count == 4, let v = Int(parts[3]), let i = rooms.firstIndex(where:{$0.ip == String(parts[2])}) { rooms[i].volume = v } }
                 status = "Kommando sendt"
@@ -1285,6 +1483,7 @@ private struct Station: Identifiable {
     func play(_ s: Station) {
         guard !busy else { return }
         clearTrack()
+        if let r = renderer { renderPlay(r,station:s); return }
         if endpoint != nil { remote("setPlayerCmd:play:" + s.url.absoluteString, station: s); return }
         av?.pause()
         try? AVAudioSession.sharedInstance().setCategory(.playback)
@@ -1292,6 +1491,7 @@ private struct Station: Identifiable {
         let item = AVPlayerItem(url:s.url); av = AVPlayer(playerItem:item); current = s; artist = ""; title = s.name; startDR(s); analyze(item,radio:true); av?.play(); status = "Starter radio …"
     }
     func toggle() {
+        if renderer != nil { if audible { renderAction("Pause") } else { renderAction("Play","<Speed>1</Speed>") }; return }
         if endpoint != nil { remote("setPlayerCmd:onepause"); return }
         guard let av = av else { return }
         if av.timeControlStatus == .paused { av.play() } else { av.pause() }
@@ -1299,16 +1499,23 @@ private struct Station: Identifiable {
     func stop() {
         guard !busy else { return }
         clearTrack(); current = nil; artist = ""; title = "Home Audio Player"
+        if renderer != nil { renderAction("Stop"); return }
         if endpoint != nil { remote("setPlayerCmd:stop"); return }
         av?.pause(); av = nil; status = "Stoppet"
     }
     func changeVolume(_ delta: Int) {
+        if renderer != nil {
+            let v = min(100,max(0,volume+delta))
+            renderAction("SetVolume","<Channel>Master</Channel><DesiredVolume>\(v)</DesiredVolume>",level:v); return
+        }
         guard endpoint != nil else { status = "Brug fjernbetjeningens lydstyrkeknapper til Apple TV"; return }
         remote("setPlayerCmd:vol:\(max(0,min(100,volume + delta)))")
     }
     func poll() async {
+        if let r = renderer { if !busy { await pollRenderer(r) }; return }
         if let e = endpoint, !busy {
-            guard let reply = try? await command(e,"getPlayerStatus"), endpoint == e, !busy else {
+            let marker = changing
+            guard let reply = try? await command(e,"getPlayerStatus"), endpoint == e, !busy, marker == changing else {
                 if endpoint == e && !busy {
                     failures += 1
                     if failures >= 3, Date().timeIntervalSince(lastRetry) > 25, UserDefaults.standard.bool(forKey:"wiim.autoReconnect") {
@@ -1337,7 +1544,7 @@ private struct Station: Identifiable {
             else if state == "play" || state == "playing" { if let mirror = mirror { mirror.play() } else if let s = current, mirrorEnabled { startMirror(s) } }
             if Date().timeIntervalSince(lastMeta) > 5 {
                 lastMeta = Date()
-                if let raw = try? await command(e,"getMetaInfo"), endpoint == e, !busy {
+                if let raw = try? await command(e,"getMetaInfo"), endpoint == e, !busy, marker == changing {
                     let outer = json(raw), meta = outer["metaData"] as? [String:Any] ?? outer
                     let name = decodeTitle(str(meta,"title").isEmpty ? str(meta,"Title") : str(meta,"title")), performer = decodeTitle(str(meta,"artist").isEmpty ? str(meta,"Artist") : str(meta,"artist"))
                     if current != nil { updateRadio(name,performer) } else { if !name.isEmpty { title = name }; if !performer.isEmpty { artist = performer } }
@@ -1766,8 +1973,8 @@ private struct HomeView: View {
     private var volumeControls: some View {
         HStack(spacing: 16) {
             Button { player.changeVolume(-5) } label: { Image(systemName: "minus") }.buttonStyle(.bordered)
-                .disabled(!player.connected || player.busy)
-            if player.connected {
+                .disabled(!player.volumeAvailable || player.busy)
+            if player.volumeAvailable {
                 ProgressView(value: Double(player.volume), total: 100).tint(accent)
                 Text("\(player.volume)%").font(.headline).monospacedDigit()
             } else {
@@ -1775,7 +1982,7 @@ private struct HomeView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             Button { player.changeVolume(5) } label: { Image(systemName: "plus") }.buttonStyle(.bordered)
-                .disabled(!player.connected || player.busy)
+                .disabled(!player.volumeAvailable || player.busy)
         }
     }
     private func stationRow(_ s: Station) -> some View {
@@ -2011,19 +2218,28 @@ private struct HomeView: View {
     private var settingsPage: some View {
         VStack(alignment: .leading, spacing: 20) {
             Text(tr("Indstillinger • Lydudgang")).font(.title2.bold())
-            Text(tr("Vælg en WiiM på dit lokalnetværk, eller afspil på Apple TV.")).foregroundStyle(muted)
+            Text(tr("Vælg Apple TV, en DLNA-afspiller eller en WiiM på dit netværk.")).foregroundStyle(muted)
             HStack {
-                Button(tr("Find WiiM")) { player.scan() }.buttonStyle(.bordered)
+                Button(tr("Find enheder")) { player.scan() }.buttonStyle(.bordered)
                     .disabled(player.scanning || player.busy)
                 Button("Apple TV") { player.useTV() }.buttonStyle(.bordered).disabled(player.busy)
             }
             if player.scanning { ProgressView(tr("Søger efter enheder …")) }
+            ForEach(player.renderers,id:\.ip) { r in
+                Button { player.selectRenderer(r) } label: {
+                    HStack {
+                        Label(r.name+"  ·  DLNA",systemImage:"hifispeaker.2")
+                        Spacer()
+                        if player.renderer == r { Image(systemName:"checkmark.circle.fill") }
+                    }
+                }.disabled(player.busy)
+            }
             ForEach(player.candidates) { device in
                 Button { player.connect(device.ip) } label: {
                     HStack(spacing: 20) {
                         Image(systemName: "hifispeaker")
                         VStack(alignment: .leading) {
-                            Text(device.name.isEmpty ? tr("Medieafspiller") : device.name).font(.headline)
+                            Text(device.name.isEmpty ? "WiiM / LinkPlay" : device.name+"  ·  WiiM / LinkPlay").font(.headline)
                             Text(device.ip).font(.caption).foregroundStyle(muted)
                         }
                         Spacer()

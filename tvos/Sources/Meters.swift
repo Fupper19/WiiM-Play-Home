@@ -14,45 +14,49 @@ struct TVScope: View {
     let playing: Bool
     var body: some View {
         TimelineView(.animation(minimumInterval:1.0/30,paused:!playing)) { time in
-            let sample = playing ? read() : nil
-            let demo = playing && sample == nil
-            let t = time.date.timeIntervalSinceReferenceDate
             Canvas { ctx,size in
-                if style >= 4 {
-                    let s = min(size.width/804,size.height/220)
-                    ctx.translateBy(x:(size.width-804*s)/2,y:(size.height-220*s)/2)
-                    ctx.scaleBy(x:s,y:s)
-                    for i in 0...1 {
-                        let level = i == 0 ? sample?.rms : sample?.peak
-                        let fake = 0.29+0.14*sin(t*6)+0.09*cos(t*14)+Double(i)*0.23
-                        dial(&ctx,i,level.map { Double($0) } ?? (demo ? fake : 0),demo)
-                        ctx.translateBy(x:404,y:0)
+                draw(&ctx,size,time.date.timeIntervalSinceReferenceDate)
+            }
+        }
+    }
+    private func draw(_ ctx:inout GraphicsContext,_ size:CGSize,_ t:Double) {
+        let sample = playing ? read() : nil
+        let demo = playing && sample == nil
+        if style >= 4 {
+            let s = min(size.width/804,size.height/220)
+            ctx.translateBy(x:(size.width-804*s)/2,y:(size.height-220*s)/2)
+            ctx.scaleBy(x:s,y:s)
+            for i in 0...1 {
+                let level = i == 0 ? sample?.rms : sample?.peak
+                let fake = 0.29+0.14*sin(t*6)+0.09*cos(t*14)+Double(i)*0.23
+                dial(&ctx,i,level.map { Double($0) } ?? (demo ? fake : 0),demo)
+                ctx.translateBy(x:404,y:0)
+            }
+        } else {
+            let dx = size.width/24
+            var wave = Path()
+            for i in 0..<24 {
+                let phase: Double = 5*t + Double(i)*0.6
+                let motion: Double = 0.45 + 0.25*sin(phase) + 0.18*cos(9*t-Double(i))
+                let v: Double = sample.map { Double($0.bins[i]) } ?? (demo ? motion : 0)
+                let x = dx*(CGFloat(i)+0.5)
+                let h = max(3,size.height*CGFloat(v)*0.9)
+                if style == 2 {
+                    let p = CGPoint(x:x,y:size.height/2+(i.isMultiple(of:2) ? -h : h)/2)
+                    if i == 0 { wave.move(to:p) } else { wave.addLine(to:p) }
+                } else if style == 3 {
+                    for n in 0...Int(h/12) {
+                        let rect = CGRect(x:x-dx*0.36,y:size.height-10-CGFloat(n)*12,width:dx*0.72,height:8)
+                        ctx.fill(Path(roundedRect:rect,cornerRadius:3),with:.color(n > Int(size.height/16) ? .orange : tint))
                     }
                 } else {
-                    let dx = size.width/24
-                    var wave = Path()
-                    for i in 0..<24 {
-                        let v = sample.map { Double($0.bins[i]) } ?? (demo ? 0.45+0.25*sin(5*t+Double(i)*0.6)+0.18*cos(9*t-Double(i)) : 0)
-                        let x = dx*(CGFloat(i)+0.5)
-                        let h = max(3,size.height*CGFloat(v)*0.9)
-                        if style == 2 {
-                            let p = CGPoint(x:x,y:size.height/2+(i.isMultiple(of:2) ? -h : h)/2)
-                            if i == 0 { wave.move(to:p) } else { wave.addLine(to:p) }
-                        } else if style == 3 {
-                            for n in 0...Int(h/12) {
-                                let rect = CGRect(x:x-dx*0.36,y:size.height-10-CGFloat(n)*12,width:dx*0.72,height:8)
-                                ctx.fill(Path(roundedRect:rect,cornerRadius:3),with:.color(n > Int(size.height/16) ? .orange : tint))
-                            }
-                        } else {
-                            let y = style == 1 ? (size.height-h)/2 : size.height-h
-                            let rect = CGRect(x:x-dx*0.32,y:y,width:dx*0.64,height:h)
-                            ctx.fill(Path(roundedRect:rect,cornerRadius:dx*0.3),with:.color(tint))
-                        }
-                    }
-                    if style == 2 { ctx.stroke(wave,with:.color(tint),style:StrokeStyle(lineWidth:6,lineCap:.round,lineJoin:.round)) }
-                    if demo { ctx.draw(Text("DEMO").font(.system(size:18,weight:.bold)).foregroundColor(.secondary),at:CGPoint(x:38,y:12)) }
+                    let y = style == 1 ? (size.height-h)/2 : size.height-h
+                    let rect = CGRect(x:x-dx*0.32,y:y,width:dx*0.64,height:h)
+                    ctx.fill(Path(roundedRect:rect,cornerRadius:dx*0.3),with:.color(tint))
                 }
             }
+            if style == 2 { ctx.stroke(wave,with:.color(tint),style:StrokeStyle(lineWidth:6,lineCap:.round,lineJoin:.round)) }
+            if demo { ctx.draw(Text("DEMO").font(.system(size:18,weight:.bold)).foregroundColor(.secondary),at:CGPoint(x:38,y:12)) }
         }
     }
     private func dial(_ c:inout GraphicsContext,_ i:Int,_ value:Double,_ demo:Bool) {

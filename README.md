@@ -5,10 +5,21 @@ Choose the edition for your device.
 | Platform | Version | Download and documentation |
 | --- | --- | --- |
 | [Android](android/) | 1.5 | **[Download the Android APK](https://github.com/Fupper19/WiiM-Play-Home/releases/download/android-1.5/Home-Audio-Player-Android-1.5.apk)** · [Installation](android/README.md) |
+| [Apple TV](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/tvos-1.5-beta) | 1.5 Beta | **[Download the unsigned tvOS IPA](https://github.com/Fupper19/WiiM-Play-Home/releases/download/tvos-1.5-beta/Home-Audio-Player-tvOS-1.5-beta-unsigned.ipa)** · [Installation via KodiTVBox](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/tvos-1.5-beta) · [tvOS source code](https://github.com/Fupper19/WiiM-Play-Home/tree/tvos-1.5-beta/tvos) |
 | [Google TV](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/google-tv-1.2) | 1.2 | **[Download the Google TV APK](https://github.com/Fupper19/WiiM-Play-Home/releases/download/google-tv-1.2/Home-Audio-Player-Google-TV-1.2.apk)** · [TV source code](https://github.com/Fupper19/WiiM-Play-Home/tree/google-tv-1.2/android) |
 | [Linux Mint](linux/) | 0.18.0 | **[Download the Linux DEB](https://github.com/Fupper19/WiiM-Play-Home/releases/download/v0.18.0/wiimplay-home_0.18.0-1_all.deb)** · [Dansk vejledning](linux/README-DANSK.md) · [Changes](linux/CHANGES.md) |
 
 [Nyt i Android 1.5](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/android-1.5) · [Nyt i Linux 0.18.0](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/v0.18.0) · [Nyt i Google TV 1.2](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/google-tv-1.2)
+
+### Apple TV 1.5 Beta · tvOS 17 eller nyere
+
+Jeg bruger selv **KodiTVBox** til at signere og installere Home Audio Player på mit Apple TV. [Se min fremgangsmåde og kopiér det direkte HTTPS-link](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/tvos-1.5-beta).
+
+**KodiTVBox koster penge.** Tjenesten kræver et [betalt abonnement pr. enhed](https://www.koditvbox.tv/setup-guide/). Selve IPA-filen er gratis at hente fra GitHub. Tjek, at din opsætning understøtter egne IPA-filer, før du køber et abonnement.
+
+Appen tjekker automatisk for nye versioner. Hver ny IPA skal signeres og installeres.
+
+### Google TV, Android og Linux
 
 **Google TV 1.2** adds AirPlay audio from iPhone with track information, cover art and analog VU meters. Open **AirPlay** on the TV and select **Home Audio Player TV** in the iPhone’s audio controls. [Setup and source credits](https://github.com/Fupper19/WiiM-Play-Home/blob/google-tv-1.2/android/receiver/README.md).
 
@@ -18,6 +29,7 @@ Choose the edition for your device.
 
 | File / Fil | Downloads |
 | --- | --- |
+| Apple TV 1.5 Beta (IPA) | [![Apple TV IPA downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/tvos-1.5-beta/Home-Audio-Player-tvOS-1.5-beta-unsigned.ipa?label=tvOS%20IPA&color=2e9f80)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/tvos-1.5-beta) |
 | Google TV 1.2 (APK) | [![Google TV APK downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/google-tv-1.2/Home-Audio-Player-Google-TV-1.2.apk?label=TV%20APK&color=2e9f80)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/google-tv-1.2) |
 | Google TV 1.1 (APK) | [![Google TV APK downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/google-tv-1.1/Home-Audio-Player-Google-TV-1.1.apk?label=TV%20APK&color=2e9f80)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/google-tv-1.1) |
 | Linux Mint 0.18.0 (DEB) | [![Linux DEB downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/v0.18.0/wiimplay-home_0.18.0-1_all.deb?label=DEB&color=2e9f80)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/v0.18.0) |

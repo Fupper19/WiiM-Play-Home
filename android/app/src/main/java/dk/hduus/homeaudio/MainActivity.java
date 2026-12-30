@@ -226,7 +226,7 @@ default:return 0;}}
    if(!ip.isEmpty()){output.setText(tr("Lydudgang: WiiM ","Output: WiiM ","Ausgabe: WiiM ")+ip);schemes.put(ip,b.getString("scheme","https"));if(!current.isEmpty())title.setText(current);refreshArt();}
   }
   if(!current.isEmpty()){title.setText(current);refreshArt();}
-  autoConnect=ip.isEmpty()&&!prefs.getString("lastAddress","").isEmpty();readLibrary(false);scan(false);home();if(b!=null&&"settings".equals(b.getString("page")))settings();bindService(new Intent(this,PlaybackService.class),connection,Context.BIND_AUTO_CREATE);handler.postDelayed(poll,2500);
+  autoConnect=ip.isEmpty()&&!prefs.getString("lastAddress","").isEmpty();checkUpdates(false);readLibrary(false);scan(false);home();if(b!=null&&"settings".equals(b.getString("page")))settings();bindService(new Intent(this,PlaybackService.class),connection,Context.BIND_AUTO_CREATE);handler.postDelayed(poll,2500);
  }
  void attach(LinearLayout target,View v,LinearLayout.LayoutParams p){if(v.getParent() instanceof android.view.ViewGroup)((android.view.ViewGroup)v.getParent()).removeView(v);target.addView(v,p);}
  boolean autoConnect;

@@ -3,7 +3,7 @@ android {
  namespace 'dk.hduus.homeaudio'
  compileSdk 35
  defaultConfig {
-  applicationId 'dk.hduus.homeaudio.tv.covertest'
+  applicationId 'dk.hduus.homeaudio.tv'
   minSdk 26
   targetSdk 34
   versionCode 13001

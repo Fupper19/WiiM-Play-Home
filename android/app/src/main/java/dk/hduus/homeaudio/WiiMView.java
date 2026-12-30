@@ -38,6 +38,24 @@ final class WiiMView {
   }
   return "";
  }
+ static JSONObject metadata(JSONObject data){
+  for(java.util.Iterator<String> it=data.keys();it.hasNext();){
+   String key=it.next();
+   if("metadata".equalsIgnoreCase(key.trim())&&data.optJSONObject(key)!=null)return data.optJSONObject(key);
+  }
+  return data;
+ }
+ static String safeArt(String host,String raw){
+  String url=raw.trim().replace("&amp;","&");
+  if(url.startsWith("/")&&!url.startsWith("//"))url="http://"+host+url;
+  try{
+   java.net.URL u=new java.net.URL(url);
+   if(u.getUserInfo()!=null)return "";
+   if("https".equals(u.getProtocol())||("http".equals(u.getProtocol())&&host.equals(u.getHost())))return url;
+   if("http".equals(u.getProtocol())&&!Room.privateIp(u.getHost()))return "https:"+url.substring(5);
+  }catch(Exception ignored){}
+  return "";
+ }
  static String cover(JSONObject m){return value(m,"albumArtURL","albumArtURI","artUrl","coverUrl","picurl");}
  static String choose(Map<String,State> map,String pin,String previous){
   Map<String,String> leaders=new HashMap<>();
@@ -105,7 +123,7 @@ final class WiiMView {
    if(!s.playing)return s;
    s.source=Speaker.source(j.optString("mode"));
    JSONObject m=null;
-   try{JSONObject data=read(id,"getMetaInfo");m=data.optJSONObject("metaData");if(m==null)m=data.optJSONObject("metadata");}catch(Exception ignored){}
+   try{JSONObject data=read(id,"getMetaInfo");m=metadata(data);}catch(Exception ignored){}
    if(m==null)m=new JSONObject();
    s.track=PlayerTools.decode(value(m,"title"));
    if(s.track.isEmpty())s.track=PlayerTools.decode(value(j,"title"));
@@ -164,21 +182,24 @@ final class WiiMView {
   room.setText(name(selected)+(s.members.isEmpty()?"":"  +  "+String.join("  +  ",s.members.values())));
   String station=s.station;
   if(station.isEmpty()&&selected.equals(a.ip)&&a.isStation())station=a.current;
-  title.setText(s.track.isEmpty()?(station.isEmpty()?t("Afspiller","Playing","Wiedergabe"):station):s.track);
-  artist.setText(s.artist);details.setText((s.source+"   "+s.quality).trim());
-  String key=selected+"\n"+s.track+"\n"+s.artist+"\n"+s.url+"\n"+station;
+  boolean sameOutput=selected.equals(a.ip)||s.members.containsKey(a.ip);
+  String fallback=sameOutput?a.pictures.last:"";
+  String[] pair=fallback.split(" — ",2);
+  boolean useSong=pair.length==2&&(s.artist.isEmpty()||s.track.equals(station));
+  String shown=useSong?pair[1]:s.track;
+  String performer=useSong?pair[0]:s.artist;
+  title.setText(shown.isEmpty()?(station.isEmpty()?t("Afspiller","Playing","Wiedergabe"):station):shown);
+  artist.setText(performer);details.setText((s.source+"   "+s.quality).trim());
+  String key=selected+"\n"+shown+"\n"+performer+"\n"+s.url+"\n"+station;
   if(key.equals(artKey)&&android.os.SystemClock.elapsedRealtime()<refresh)return;
   artKey=key;refresh=Long.MAX_VALUE;int ticket=++generation;
   int logo=a.logoFor(station);if(logo==0)logo=a.logoFor(s.track);
   image.setImageResource(logo==0?R.drawable.logo:logo);
   if(!a.pictures.enabled())return;
   String host=selected;
+  boolean radio=!station.isEmpty();
   a.background.execute(()->{
-   Bitmap b=null;
-   if(s.url.startsWith("https://")||s.url.startsWith("http://"+host+"/")||s.url.startsWith("http://"+host+":"))
-    try{b=Artwork.decode(Artwork.get(s.url));}catch(Exception ignored){}
-   if(b==null&&!s.track.isEmpty()&&!s.artist.isEmpty())b=Artwork.online(PlayerTools.song(s.artist,s.track));
-   Bitmap result=b;
+   Bitmap result=Artwork.resolve(PlayerTools.song(performer,shown),safeArt(host,s.url),radio);
    a.ui(()->{if(!closed&&ticket==generation){
     if(result!=null)image.setImageBitmap(result);else refresh=android.os.SystemClock.elapsedRealtime()+60000;
    }});

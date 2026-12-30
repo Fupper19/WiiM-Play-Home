@@ -2,6 +2,8 @@
 
 ## Sådan får jeg appen på mit Apple TV
 
+**KodiTVBox koster penge.** Tjenesten kræver et [betalt abonnement pr. enhed](https://www.koditvbox.tv/setup-guide/). Selve IPA-filen er gratis at hente fra GitHub.
+
 Jeg bruger selv **KodiTVBox** til at få Home Audio Player på mit Apple TV. Jeg bruger det direkte HTTPS-link til IPA-filen fra GitHub og følger trinnene i min KodiTVBox-opsætning for at signere og installere appen.
 
 Hvis din opsætning understøtter installation fra et link, kan du kopiere denne adresse direkte. Du behøver ikke logge ind på GitHub.
@@ -10,7 +12,7 @@ Hvis din opsætning understøtter installation fra et link, kan du kopiere denne
 https://github.com/Fupper19/WiiM-Play-Home/releases/download/tvos-1.5-beta/Home-Audio-Player-tvOS-1.5-beta-unsigned.ipa
 ```
 
-IPA-filen skal signeres, før Apple TV kan installere den. KodiTVBox er en separat tjeneste. Den tidligere offentlige signeringsside er lukket, så mulighederne kan afhænge af din opsætning.
+IPA-filen skal signeres, før Apple TV kan installere den. KodiTVBox’ tidligere offentlige signeringsside er lukket. Tjek, at din opsætning understøtter egne IPA-filer, før du køber et abonnement.
 
 ## Nyt i 1.5 Beta
 

@@ -1,76 +1,42 @@
-name: Publish Apple TV 1.5 beta
+name: Update Apple TV 1.5 beta installation notes
 on:
   push:
     branches: [publish-tvos-1.5-beta]
-    paths: ['.github/workflows/publish-tvos15.yml']
+    paths: ['.github/workflows/publish-tvos15.yml', 'tvos-1.5-notes.md']
 permissions:
-  actions: read
   contents: write
-env:
-  TAG: tvos-1.5-beta
-  SOURCE: 380ef7251af25ce541d2ef1a5d07b44d9a3d3dfa
-  IPA: Home-Audio-Player-tvOS-1.5-beta-unsigned.ipa
-  PNG: Home-Audio-Player-tvOS-1.5.png
 jobs:
-  publish:
+  notes:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: Home-Audio-Player-tvOS-1.5-beta-unsigned
-          github-token: ${{ github.token }}
-          run-id: 52777607122
-          path: release
-      - uses: actions/download-artifact@v4
-        with:
-          name: tvOS-preview
-          github-token: ${{ github.token }}
-          run-id: 52777607122
-          path: release
-      - name: Verify the original binaries
-        working-directory: release
-        run: |
-          set -euo pipefail
-          mv home.png "$PNG"
-          echo "f42f769de2ce67de18d46dc9db9fccda59bbc7b98737861a1775dc20100b585f  $IPA" > SHA256SUMS
-          echo "977d2efb25ae3166c3ec14e9690a8da700cbbbd313889c9a18f062cc6a665e4d  $PNG" >> SHA256SUMS
-          sha256sum -c SHA256SUMS
-          unzip -tq "$IPA"
-          python3 - <<'PY'
-          import zipfile, plistlib, os
-          z = zipfile.ZipFile(os.environ["IPA"])
-          p = plistlib.loads(z.read("Payload/HomeAudioPlayerTV.app/Info.plist"))
-          assert p["CFBundleShortVersionString"]=="1.5" and p["CFBundleVersion"]=="9"
-          assert p["CFBundleIdentifier"]=="dk.hduus.homeaudio.tv" and p["CFBundleSupportedPlatforms"]==["AppleTVOS"]
-          PY
-      - name: Publish Apple TV beta and KodiTVBox instructions
+      - name: Clarify subscription costs without changing the release files
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release create "$TAG" "release/$IPA" "release/$PNG" release/SHA256SUMS --target "$SOURCE" --title 'Home Audio Player – Apple TV 1.5 Beta' --notes-file tvos-1.5-notes.md --prerelease --latest=false
-      - name: Check anonymous HTTPS downloads
-        run: |
-          set -euo pipefail
-          mkdir verify
-          cd verify
-          for f in "$IPA" "$PNG" SHA256SUMS; do
-            curl --retry 5 --retry-all-errors --retry-delay 4 --proto '=https' --proto-redir '=https' -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$f" -o "$f" -w 'HTTP %{http_code} %{size_download} bytes\n'
-          done
-          cmp SHA256SUMS ../release/SHA256SUMS
-          sha256sum -c SHA256SUMS
-      - name: Check that the release is discoverable in the app
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name=="tvos-1.5-beta")' > /tmp/metadata.json
+          tag=tvos-1.5-beta
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > /tmp/old.json
           python3 - <<'PY'
-          import json,os
-          r=json.load(open("/tmp/metadata.json"))
-          assert r["prerelease"] and not r["draft"] and "KodiTVBox" in r["body"]
-          assert any(a["browser_download_url"]=="https://github.com/Fupper19/WiiM-Play-Home/releases/download/tvos-1.5-beta/Home-Audio-Player-tvOS-1.5-beta-unsigned.ipa" and a["size"]==7060476 for a in r["assets"])
-          print("Public prerelease verified",r["html_url"])
+          import json, pathlib
+          old = json.load(open('/tmp/old.json'))
+          assert old['target_commitish']=="380ef7251af25ce541d2ef1a5d07b44d9a3d3dfa" and old["prerelease"] and not old["draft"]
+          assert any(a["browser_download_url"]=="https://github.com/Fupper19/WiiM-Play-Home/releases/download/tvos-1.5-beta/Home-Audio-Player-tvOS-1.5-beta-unsigned.ipa" for a in old["assets"])
+          assert "KodiTVBox koster penge" in pathlib.Path("tvos-1.5-notes.md").read_text()
           PY
+          gh release edit "$tag" --notes-file tvos-1.5-notes.md
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > /tmp/updated.json
+          python3 - <<'PY'
+          import json, pathlib
+          before,after = (json.load(open('/tmp/'+f+'.json')) for f in ('old','updated'))
+          assert after['body'].strip() == pathlib.Path("tvos-1.5-notes.md").read_text().strip()
+          assert [a['id'] for a in before['assets']] == [a['id'] for a in after['assets']]
+          assert after['prerelease'] and not after['draft']
+          print("Public prerelease notes verified", after['html_url'])
+          PY
+      - name: Confirm direct download without credentials
+        run: |
+          curl -fsSL --retry 4 --retry-all-errors --proto '=https' --proto-redir '=https' 'https://github.com/Fupper19/WiiM-Play-Home/releases/download/tvos-1.5-beta/Home-Audio-Player-tvOS-1.5-beta-unsigned.ipa' -o /tmp/tvos.ipa
+          echo 'f42f769de2ce67de18d46dc9db9fccda59bbc7b98737861a1775dc20100b585f  /tmp/tvos.ipa' | sha256sum -c -

@@ -1,0 +1,18 @@
+
+func fixture(_ tag:String, _ beta:Bool = false, _ file:String? = nil, _ draft:Bool = false) -> [String:Any] {
+    let name = file ?? "Home-Audio-Player-"+tag+"-unsigned.ipa"
+    return ["draft":draft,"prerelease":beta,"tag_name":tag,"assets":[["name":name,"size":1500,"browser_download_url":"https://github.com/Fupper19/WiiM-Play-Home/releases/download/\(tag)/\(name)"]]]
+}
+func latest(_ entries:[[String:Any]],_ beta:Bool = true) -> String? {
+    let d = try! JSONSerialization.data(withJSONObject:entries)
+    return try! TVRelease.latest(d,current:"1.5",beta:beta)?.tag_name
+}
+assert(latest([fixture("tvos-1.5-beta",true),fixture("tvos-1.4.1-beta",true),fixture("google-tv-3.1")]) == nil)
+assert(latest([fixture("tvos-1.5")]) == "tvos-1.5")
+assert(latest([fixture("tvos-1.10-beta",true),fixture("tvos-1.9")]) == "tvos-1.10-beta")
+assert(latest([fixture("tvos-2.0-beta",true)],false) == nil)
+assert(latest([fixture("tvos-2.0",false,"wrong.apk"),fixture("tvos-1.8",false,nil,true)]) == nil)
+assert(latest([fixture("tvos-1.6-beta2",true),fixture("tvos-1.6-beta3",true)]) == "tvos-1.6-beta3")
+assert(latest([fixture("tvos-1.6-beta2",true),fixture("tvos-1.6")]) == "tvos-1.6")
+assert(RadioArt.key("P6 BEAT") == "p6beat")
+print("Eight update and metadata checks passed")

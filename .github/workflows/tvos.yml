@@ -1,17 +1,21 @@
 name: Home Audio Player - Apple TV
 on:
   push:
-    branches: [tvos-beta]
+    branches: [tvos-1.5-test]
     paths: ['tvos/**', '.github/workflows/tvos.yml']
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 jobs:
   build:
     runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Check release selection and metadata handling
+        run: |
+          cat tvos/Sources/{ReleaseFeed,RadioArt}.swift tvos/Tests/Tests.swift > /tmp/TVTests.swift
+          xcrun swift /tmp/TVTests.swift
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate Apple TV layered icon
@@ -48,23 +52,12 @@ jobs:
           mkdir -p dist/Payload
           cp -R build/Build/Products/Release-appletvos/HomeAudioPlayerTV.app dist/Payload/
           cd dist
-          zip -qr Home-Audio-Player-tvOS-1.4.1-beta-unsigned.ipa Payload
-          shasum -a 256 Home-Audio-Player-tvOS-1.4.1-beta-unsigned.ipa > SHA256SUMS
+          zip -qr Home-Audio-Player-tvOS-1.5-beta-unsigned.ipa Payload
+          shasum -a 256 Home-Audio-Player-tvOS-1.5-beta-unsigned.ipa > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: Home-Audio-Player-tvOS-1.4.1-beta-unsigned
+          name: Home-Audio-Player-tvOS-1.5-beta-unsigned
           path: |
             tvos/dist/*.ipa
             tvos/dist/SHA256SUMS
           if-no-files-found: error
-      - name: Publish Apple TV beta as direct IPA download
-        if: github.ref == 'refs/heads/tvos-beta'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag=tvos-1.4.1-beta
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" tvos/dist/*.ipa tvos/dist/SHA256SUMS --clobber
-          else
-            gh release create "$tag" tvos/dist/*.ipa tvos/dist/SHA256SUMS --target "$GITHUB_SHA" --prerelease --title "Home Audio Player for Apple TV 1.4.1 Beta" --notes "Unsigned tvOS IPA; requires Apple signing before installation. Not tested on physical Apple TV."
-          fi

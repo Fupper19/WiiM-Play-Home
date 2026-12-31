@@ -11,7 +11,15 @@ image='system-images;android-33;google_apis;x86_64'
 test -c /dev/kvm
 if ! test -w /dev/kvm; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
 sdkmanager 'emulator' 'platform-tools' "$image" >/tmp/install-sdk.log || { tail -c 1000 /tmp/install-sdk.log; exit 1; }
-echo no | avdmanager create avd --name test33 --force --package "$image"
+export ANDROID_USER_HOME="$HOME/.android"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+avdmanager create avd --name test33 --force --package "$image" --device pixel_5 --path "$ANDROID_AVD_HOME/test33.avd" <<< no
+if ! test -s "$ANDROID_AVD_HOME/test33.ini"; then
+ test -s "$ANDROID_AVD_HOME/test33.avd/config.ini"
+ printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-33\n' "$ANDROID_AVD_HOME/test33.avd" > "$ANDROID_AVD_HOME/test33.ini"
+fi
+emulator -list-avds | grep -Fx test33
 adb start-server
 emulator -avd test33 -port 5554 -no-boot-anim -no-window -no-snapshot -no-audio -gpu swiftshader_indirect -camera-back none -camera-front none -accel on > /tmp/avd.log 2>&1 &
 emu=$!
@@ -19,15 +27,15 @@ export ANDROID_SERIAL=emulator-5554
 cleanup(){
  if [ "$?" != 0 ]; then
   tail -n 25 /tmp/avd.log
-  adb logcat -d -b crash | tail -n 70 || true
-  adb logcat -d | grep -E "ANR in|FATAL EXCEPTION|MainActivity" | tail -n 15 || true
+  timeout 6 adb logcat -d -b crash | tail -n 70 || true
+  timeout 6 adb logcat -d | grep -E "ANR in|FATAL EXCEPTION|MainActivity" | tail -n 15 || true
  fi
- adb emu kill || true
+ timeout 5 adb emu kill || true
 }
 trap cleanup EXIT
 for i in $(seq 1 120); do
  kill -0 "$emu"
- if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then break; fi
+ if [ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then break; fi
  sleep 2
 done
 test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
@@ -49,11 +57,12 @@ launch(){
  grep -E 'mResumedActivity|topResumedActivity|ResumedActivity' /tmp/activity.log | grep -F "$pkg"
  timeout 24 adb shell uiautomator dump /sdcard/window.xml
  adb shell cat /sdcard/window.xml >/tmp/home.xml
+ grep -oE 'text="[^"]+"' /tmp/home.xml | head -n 25 || true
  grep -q 'Home Audio Player' /tmp/home.xml
  grep -Eq 'NU AFSPILLES|NOW PLAYING|AKTUELLE WIEDERGABE' /tmp/home.xml
  echo "PASS $1"
 }
-adb install "$apk"
+timeout 50 adb install "$apk"
 launch 'clean install and first launch'
 adb shell input keyevent KEYCODE_HOME
 sleep 1
@@ -62,6 +71,6 @@ adb shell am force-stop "$pkg"
 launch 'cold start'
 adb install -r "$apk"
 launch 'reinstall while running'
-adb logcat -d > /tmp/check.log
+timeout 6 adb logcat -d > /tmp/check.log
 if grep -F "ANR in $pkg" /tmp/check.log || grep -F "Process: $pkg," /tmp/check.log; then exit 1; fi
 echo 'PASS Android 13 tablet installation and startup'

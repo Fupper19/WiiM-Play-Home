@@ -27,22 +27,37 @@ public class CastOutput extends Renderer {
   MediaRouteSelector selector;
   final Map<String,MediaRouter.RouteInfo> routes=new LinkedHashMap<>();
   Browser(MainActivity activity){a=activity;}
+  boolean initializing,closed;
   void start(){
+   if(closed||a.disposed||initializing||router!=null)return;
+   initializing=true;
    try{
-    if(router!=null)return;
-    context=CastContext.getSharedInstance(a.getApplicationContext());
+    CastContext.getSharedInstance(a.getApplicationContext(),a.background).addOnCompleteListener(result->{
+     initializing=false;
+     if(!closed&&!a.disposed&&result.isSuccessful()&&result.getResult()!=null)attach(result.getResult());
+    });
+   }catch(RuntimeException|LinkageError ignored){initializing=false;}
+  }
+  void attach(CastContext ready){
+   try{
+    context=ready;
     selector=new MediaRouteSelector.Builder().addControlCategory(CastMediaControlIntent.categoryForCast(CastMediaControlIntent.DEFAULT_MEDIA_RECEIVER_APPLICATION_ID)).build();
     router=MediaRouter.getInstance(a.getApplicationContext());
     router.addCallback(selector,this,MediaRouter.CALLBACK_FLAG_REQUEST_DISCOVERY);
     refresh();
    }catch(RuntimeException|LinkageError ignored){}
   }
-  void close(){if(router!=null)router.removeCallback(this);router=null;}
+  void close(){
+   closed=true;attempt++;
+   try{if(router!=null)router.removeCallback(this);}catch(RuntimeException ignored){}
+   router=null;routes.clear();
+  }
   void refresh(){
-   if(router==null||a.disposed)return;
+   if(closed||router==null||a.disposed)return;
    routes.clear();
    for(MediaRouter.RouteInfo route:router.getRoutes()){
     if(!route.matchesSelector(selector)||route.isDefault()||!route.isEnabled())continue;
+    if(route.getExtras()==null)continue;
     CastDevice d=CastDevice.getFromBundle(route.getExtras());
     if(d==null)continue;
     String key="cast:"+d.getDeviceId();
@@ -59,7 +74,7 @@ public class CastOutput extends Renderer {
   public void onRouteChanged(MediaRouter r,MediaRouter.RouteInfo info){refresh();}
   int attempt;
   void choose(String id){
-   MediaRouter.RouteInfo route=routes.get(id);if(route==null)return;
+   MediaRouter.RouteInfo route=routes.get(id);if(closed||router==null||route==null)return;
    a.report(a.tr("Forbinder til Cast…","Connecting to Cast…","Cast verbinden…"));
    route.select();waitFor(id,++attempt,0);
   }

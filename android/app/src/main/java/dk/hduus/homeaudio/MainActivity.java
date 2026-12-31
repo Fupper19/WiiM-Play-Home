@@ -108,7 +108,7 @@ default:return 0;}}
  android.graphics.drawable.Drawable art=artImage.getDrawable();
  accent(art instanceof android.graphics.drawable.BitmapDrawable?((android.graphics.drawable.BitmapDrawable)art).getBitmap():null);
  }if(mini!=null)mini.setText((playing?"▶  ":"Ⅱ  ")+title.getText());}
- void about(){new AlertDialog.Builder(this).setTitle("Home Audio Player 1.6.4").setMessage("unofficial controller for wiim devices\n\n"+tr("Udviklet af HDUUS i samarbejde med ChatGPT","Developed by HDUUS with ChatGPT","Entwickelt von HDUUS mit ChatGPT")+"\nGPL v3+").setPositiveButton("OK",null).show();}
+ void about(){new AlertDialog.Builder(this).setTitle("Home Audio Player 1.6.5").setMessage("unofficial controller for wiim devices\n\n"+tr("Udviklet af HDUUS i samarbejde med ChatGPT","Developed by HDUUS with ChatGPT","Entwickelt von HDUUS mit ChatGPT")+"\nGPL v3+").setPositiveButton("OK",null).show();}
  @Override public void onCreate(Bundle b){super.onCreate(b);
   audio=(AudioManager)getSystemService(AUDIO_SERVICE);setVolumeControlStream(AudioManager.STREAM_MUSIC);
   prefs=getSharedPreferences("audio_settings",MODE_PRIVATE);appearance();country=tr("Alle lande","All countries","Alle Länder");favorites.addAll(prefs.getStringSet("favorites",Collections.emptySet()));repeat=prefs.getBoolean("repeat",false);shuffle=prefs.getBoolean("shuffle",false);recentStation=prefs.getString("recent","");
@@ -144,13 +144,20 @@ default:return 0;}}
   query.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){}public void onTextChanged(CharSequence s,int a,int b,int c){showRadio();}public void afterTextChanged(android.text.Editable e){}});
   if(b!=null){
    if(b.getBoolean("full"))immersive(true);
-   ip=b.getString("ip","");devices.addAll(b.getStringArrayList("devices"));current=b.getString("track","");
-   if(b.containsKey("files"))files.addAll(b.<Uri>getParcelableArrayList("files"));
+   ip=b.getString("ip","");ArrayList<String> restored=b.getStringArrayList("devices");
+   if(restored!=null)for(String device:restored)if(privateIp(device)&&!devices.contains(device))devices.add(device);
+   current=b.getString("track","");
+   ArrayList<Uri> savedFiles=b.getParcelableArrayList("files");
+   if(savedFiles!=null)files.addAll(savedFiles);
    else if(getLastNonConfigurationInstance() instanceof ArrayList)for(Object item:(ArrayList<?>)getLastNonConfigurationInstance())if(item instanceof Uri)files.add((Uri)item);
+   if(Renderer.other(ip)&&!Renderer.known.containsKey(ip))ip="";
    if(!ip.isEmpty()){output.setText(tr("Lydudgang: WiiM ","Output: WiiM ","Ausgabe: WiiM ")+ip);schemes.put(ip,b.getString("scheme","https"));if(!current.isEmpty())title.setText(current);refreshArt();}
   }
   if(!current.isEmpty()){title.setText(current);refreshArt();}
-  autoConnect=ip.isEmpty()&&!prefs.getString("lastAddress","").isEmpty();checkUpdates(false);readLibrary(false);scan(false);home();if(b!=null&&"settings".equals(b.getString("page")))settings();bindService(new Intent(this,PlaybackService.class),connection,Context.BIND_AUTO_CREATE);handler.postDelayed(poll,900);
+  autoConnect=ip.isEmpty()&&!prefs.getString("lastAddress","").isEmpty();
+  home();if(b!=null&&"settings".equals(b.getString("page")))settings();
+  bindService(new Intent(this,PlaybackService.class),connection,Context.BIND_AUTO_CREATE);
+  handler.postDelayed(poll,900);
  }
  void attach(LinearLayout target,View v,LinearLayout.LayoutParams p){if(v.getParent() instanceof android.view.ViewGroup)((android.view.ViewGroup)v.getParent()).removeView(v);target.addView(v,p);}
  boolean autoConnect;
@@ -204,7 +211,7 @@ default:return 0;}}
  }
  final MobileUpdates updates=new MobileUpdates(this);
  void checkUpdates(boolean manual){
-  if(getPackageName().endsWith(".test164")){if(manual)notice(tr("Separat testudgave. Brug GitHub til opdatering.","Test edition. Update via GitHub.","Testversion. Aktualisierung über GitHub."));return;}
+  if(getPackageName().endsWith(".test165")){if(manual)notice(tr("Separat testudgave. Brug GitHub til opdatering.","Test edition. Update via GitHub.","Testversion. Aktualisierung über GitHub."));return;}
   updates.check(manual);
  }
  final ExecutorService background=Executors.newFixedThreadPool(3);
@@ -710,8 +717,23 @@ default:return 0;}}
   finishAndRemoveTask();
  }
  @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus&&full)immersive(true);}
- @Override protected void onResume(){super.onResume();foregroundUI=true;updates.install(false);}
- @Override protected void onPause(){foregroundUI=false;if(wave!=null)wave.release();super.onPause();}
+ // Draw and bind the player before any optional discovery work.
+ boolean discoveryStarted;
+ final Runnable startDiscovery=()->{
+  if(disposed||exiting||!foregroundUI||discoveryStarted)return;
+  discoveryStarted=true;
+  if(!scanning)scan(false);
+  handler.postDelayed(()->{if(!disposed&&!exiting){readLibrary(false);checkUpdates(false);}},850);
+ };
+ @Override protected void onResume(){
+  super.onResume();foregroundUI=true;
+  if(!discoveryStarted){
+   handler.removeCallbacks(startDiscovery);
+   handler.postDelayed(startDiscovery,500);
+  }
+  updates.install(false);
+ }
+ @Override protected void onPause(){handler.removeCallbacks(startDiscovery);foregroundUI=false;if(wave!=null)wave.release();super.onPause();}
  void design(){
   body.addView(text(tr("Farver","Colors","Farben"),18,ink));
   String[] colors={tr("Fra cover","Cover","Cover"),"Mint",tr("Blå","Blue","Blau"),"Orange",tr("Lilla","Purple","Violett"),"Pink",tr("Grøn","Green","Grün")};
@@ -995,8 +1017,8 @@ default:return 0;}}
   }));
  }
  void scan(boolean show){
-  if(scanning)return;
-  cast.start();
+  if(scanning||disposed)return;
+  if(show)cast.start();
   renderers.removeIf(k->!k.equals(ip));
   scanning=true;searchHint="";refreshOutputs();
   if(show)report(tr("Søger på lokalnet…","Searching local network…","Suche im lokalen Netzwerk…"));
@@ -1164,7 +1186,7 @@ default:return 0;}}
   playback.playOn(ip,schemes.getOrDefault(ip,"https"),files,index,repeat,shuffle);
  }else notice(tr("Prøv igen","Try again","Erneut versuchen"));}
  final ServiceConnection connection=new ServiceConnection(){
- public void onServiceConnected(ComponentName n,IBinder binder){playback=((PlaybackService.LocalBinder)binder).get();bound=true;if(exiting)return;playback.repeatOne=prefs.getBoolean("one",false);for(Dlna.Entry t:playback.tracks.values())labels.put(t.uri,t.label());playback.listener=()->syncPlayback();reconnectKnown();
+ public void onServiceConnected(ComponentName n,IBinder binder){if(disposed||exiting)return;playback=((PlaybackService.LocalBinder)binder).get();bound=true;if(exiting)return;playback.repeatOne=prefs.getBoolean("one",false);for(Dlna.Entry t:playback.tracks.values())labels.put(t.uri,t.label());playback.listener=()->syncPlayback();if(!streaming()&&!playback.hasLocal()&&discoveryStarted)reconnectKnown();
  if(streaming()){
   ip=playback.destination;schemes.put(ip,playback.protocol);files.clear();files.addAll(playback.queue);
   updateOutput();if(eqButton!=null)eqButton.setText(eqLabel());syncPlayback();return;

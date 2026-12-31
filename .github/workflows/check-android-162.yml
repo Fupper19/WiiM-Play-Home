@@ -1,0 +1,31 @@
+name: Check Android 1.6.2 update compatibility
+on:
+  push:
+    branches: [publish-android-1.6.2]
+    paths: ['.github/workflows/check-android-162.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check release candidate and previous package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          sha256sum "$tools/lib/apksigner.jar"
+          gh run download 52941618979 -n Android-unsigned -R "$GITHUB_REPOSITORY"
+          echo "2dd0b2d6649d5a928728c5f25453e2bce3711d48bd0780b5385821117e22b9f6  app-release-unsigned.apk" | sha256sum -c -
+          gh release download android-1.5 -p Home-Audio-Player-Android-1.5.apk -R "$GITHUB_REPOSITORY"
+          echo "26ee208a6760e667344182f19f18c06561da3bd97cf30079834c82039bc2c0df  Home-Audio-Player-Android-1.5.apk" | sha256sum -c -
+          "$tools/apksigner" verify --print-certs Home-Audio-Player-Android-1.5.apk | grep -F 'certificate SHA-256 digest: 12b7e7896205168dae9dc9d8c5d51958fffbb476bebb2b9a0b272abd5ec693b5'
+          for apk in Home-Audio-Player-Android-1.5.apk app-release-unsigned.apk; do
+            "$tools/aapt" dump badging "$apk" > /tmp/info
+            grep "^package: name='dk.hduus.homeaudio.mobile'" /tmp/info
+          done
+          grep -F "versionCode='16002' versionName='1.6.2'" /tmp/info
+          grep -F 'REQUEST_INSTALL_PACKAGES' /tmp/info
+          if grep -Fq 'application-debuggable' /tmp/info; then exit 1; fi

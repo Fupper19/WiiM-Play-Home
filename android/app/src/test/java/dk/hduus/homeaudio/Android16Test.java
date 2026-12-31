@@ -151,4 +151,66 @@ public class Android16Test {
   assertNull(p.image);
   p.onDestroy();
  }
+
+ @Test public void wiimAliasAndEncodedMetadata()throws Exception{
+  JSONObject wrapped=new JSONObject().put("metaData",new JSONObject().put("Title","unknown")
+    .put("trackTitle","5469746c65").put("artistName","42616e64").put("albumArt","2f612e6a7067").toString());
+  WiiMView.State s=new WiiMView.State();
+  JSONObject m=WiiMView.metadata(wrapped);
+  WiiMView.readSong(s,m,new JSONObject().put("stationName","Radio Als"));
+  assertEquals("Title",s.track);assertEquals("Band",s.artist);
+  assertEquals("/a.jpg",WiiMView.cover(m));
+  WiiMView.readSong(s,new JSONObject().put("Title","DR P3"),new JSONObject().put("stationName","P3").put("Title","Band - Song"));
+  assertEquals("Song",s.track);assertEquals("Band",s.artist);
+ }
+ @Test public void stationOnlyFallsBackToLiveMetadata()throws Exception{
+  byte[] block=new byte[4+1+32];
+  block[4]=2;
+  byte[] meta="StreamTitle='Band - Song';".getBytes("UTF-8");
+  System.arraycopy(meta,0,block,5,meta.length);
+  String icy=Artwork.parse("Radio Als",Artwork.icyTitle(new java.io.ByteArrayInputStream(block),4));
+  assertEquals("Band — Song",Artwork.bestSong("Radio Als","Radio Als","",icy));
+  assertEquals("Band — Live",Artwork.bestSong("DR P3","P3","Band — Live",icy));
+  assertEquals("Band — Next",Artwork.bestSong("DR P3","Band - Next","Band — Live",icy));
+  assertEquals("",Artwork.bestSong("DR P3","DR P3","",""));
+ }
+ @Test public void localAndMultiroomMatching(){
+  WiiMView.State s=new WiiMView.State();
+  s.members.put("192.168.1.3","Kitchen");
+  assertTrue(WiiMView.ownsRoom("192.168.1.3","192.168.1.4",s));
+  assertFalse(WiiMView.ownsRoom("192.168.1.5","192.168.1.4",s));
+  assertArrayEquals(new String[]{"New","Band"},WiiMView.displaySong(s,"","Band — New","track.mp3"));
+  assertEquals("track.mp3",WiiMView.displaySong(s,"","","track.mp3")[0]);
+ }
+ @Test public void androidRadioInNowPlayingDialog(){
+  MainActivity a=Robolectric.buildActivity(MainActivity.class).get();
+  a.prefs=a.getSharedPreferences("audio_settings",0);
+  a.prefs.edit().putBoolean("onlineArt",false).commit();
+  PlaybackService p=Robolectric.buildService(PlaybackService.class).create().get();
+  a.playback=p;
+  p.destination="192.168.0.4";p.index=-1;p.name="DR P3";
+  p.source=android.net.Uri.parse("https://example.org/radio");
+  WiiMView view=new WiiMView(a);
+  try{
+   WiiMView.State s=new WiiMView.State();
+   s.playing=true;s.track="P3";s.station="DR P3";
+   view.rooms.put(p.destination,s);
+   a.wiimRadioSong();
+   a.pictures.dr="Artist — Song";
+   view.render();
+   assertEquals("Song",view.title.getText().toString());
+   assertEquals("Artist",view.artist.getText().toString());
+   Bitmap cover=Bitmap.createBitmap(64,64,Bitmap.Config.ARGB_8888);
+   a.pictures.display(cover);view.render();
+   assertSame(cover,((android.graphics.drawable.BitmapDrawable)view.image.getDrawable()).getBitmap());
+   assertEquals("Song",p.nowText()[0]);
+   assertEquals("DR P3",p.widgetStation());
+   assertSame(cover,p.image);
+   a.pictures.dr="Band — Next";
+   view.render();
+   assertEquals("Next",view.title.getText().toString());
+   assertNull(p.image);assertNull(a.pictures.currentImage);
+   assertNotSame(cover,((android.graphics.drawable.BitmapDrawable)view.image.getDrawable()).getBitmap());
+  }finally{view.screen.dismiss();p.onDestroy();}
+ }
 }

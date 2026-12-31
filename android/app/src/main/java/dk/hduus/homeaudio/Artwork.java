@@ -120,10 +120,46 @@ final class Artwork {
   }
   return result;
  }
+ static String icyTitle(InputStream in,int interval)throws IOException{
+  if(interval<1||interval>524288)return "";
+  DataInputStream data=new DataInputStream(in);
+  byte[] buf=new byte[8192];
+  for(int n=0;n<3;n++){
+   for(int left=interval;left>0;left-=buf.length)data.readFully(buf,0,Math.min(left,buf.length));
+   int size=data.readUnsignedByte()*16;
+   if(size==0)continue;
+   data.readFully(buf,0,size);
+   String block=new String(buf,0,size,"UTF-8");
+   if(block.contains("\ufffd"))block=new String(buf,0,size,"ISO-8859-1");
+   int start=block.indexOf("StreamTitle='");
+   if(start>=0){
+    int end=block.indexOf("';",start+13);
+    if(end>start+13)return block.substring(start+13,end).trim();
+   }
+  }
+  return "";
+ }
+ static String sampleRadio(String url){
+  try{
+   URL u=new URL(url);
+   if(!"https".equals(u.getProtocol())&&!"http".equals(u.getProtocol()))return "";
+   HttpURLConnection c=(HttpURLConnection)u.openConnection();
+   try{
+    c.setRequestProperty("Icy-MetaData","1");
+    c.setConnectTimeout(2500);c.setReadTimeout(4000);
+    int interval=c.getHeaderFieldInt("icy-metaint",0);
+    if(interval>0)try(InputStream in=c.getInputStream()){return icyTitle(in,interval);}
+   }finally{c.disconnect();}
+  }catch(Exception ignored){}
+  return "";
+ }
+ String icy="",radioKey="";
+ Bitmap currentImage;
+ long nextIcy;
  String dr="",last="",localTitle="",wiimArt="",lastArt="";
  long nextDR,retry;
  int lookup;
- void reset(){dr=last=localTitle=wiimArt=lastArt="";nextDR=retry=0;lookup++;}
+ void reset(){currentImage=null;nextIcy=0;radioKey=icy=dr=last=localTitle=wiimArt=lastArt="";nextDR=retry=0;lookup++;}
  boolean enabled(){return a.prefs.getBoolean("onlineArt",true);}
  static Bitmap resolve(String target,String url,boolean radio){
   // Radio artwork commonly identifies the station rather than the track.
@@ -136,30 +172,53 @@ final class Artwork {
   return radio?null:online(target);
  }
  String radio(String raw){
-  String station=a.isStation()?a.current:"";int token=a.artToken;
+  return radio(a.isStation()?a.current:"",raw,"",a.playing);
+ }
+ static String bestSong(String station,String raw,String dr,String icy){
+  String song=parse(station,raw);
+  if(!song.contains(" — ")){
+   if(dr.contains(" — "))return dr;
+   if(icy.contains(" — "))return icy;
+   if(song.isEmpty()&&!icy.isEmpty())return icy;
+  }
+  return song;
+ }
+ String radio(String station,String raw,String stream,boolean active){
+  String key=station+"\n"+stream;
+  if(!radioKey.equals(key)){
+   radioKey=key;icy=dr=last=lastArt="";nextIcy=nextDR=retry=0;currentImage=null;lookup++;
+  }
+  int token=a.artToken;
   long now=android.os.SystemClock.elapsedRealtime();
-  if(enabled()&&a.playing&&station.startsWith("DR ")&&now>=nextDR){
+  if(enabled()&&active&&station.startsWith("DR ")&&now>=nextDR&&!parse(station,raw).contains(" — ")){
    nextDR=now+15000;
    a.background.execute(()->{
     try{
      String id=channel(station);if(id==null)return;
      String name=live(new JSONObject(json(DR+"/indexpoints/live/"+id)).getJSONArray("items"),System.currentTimeMillis()-7000);
-     a.ui(()->{if(token==a.artToken)dr=name;});
-    }catch(Exception e){a.ui(()->{if(token==a.artToken)dr="";});}
+     a.ui(()->{if(token==a.artToken&&key.equals(radioKey))dr=name;});
+    }catch(Exception e){a.ui(()->{if(token==a.artToken&&key.equals(radioKey))dr="";});}
    });
   }
-  String song=parse(station,raw);
-  if(!dr.isEmpty()&&!song.contains(" — "))song=dr;
+  // Probe only the stream started by this app, never a URL from a speaker.
+  if(active&&enabled()&&!stream.isEmpty()&&now>=nextIcy&&dr.isEmpty()&&!parse(station,raw).contains(" — ")){
+   nextIcy=now+20000;
+   a.background.execute(()->{
+    String result=parse(station,sampleRadio(stream));
+    a.ui(()->{if(token==a.artToken&&key.equals(radioKey))icy=result;});
+   });
+  }
+  String song=bestSong(station,raw,dr,icy);
+  if(!stream.isEmpty()&&a.playback!=null&&a.playback.remote()&&a.playback.index<0)
+   a.playback.externalSong(a.playback.destination,song,station);
 
   if(!song.equals(last)||!lastArt.equals(wiimArt)||now>=retry&&retry>0){
-   if(!song.equals(last)||!lastArt.equals(wiimArt))a.stationArt();
+   if(!song.equals(last)||!lastArt.equals(wiimArt)){currentImage=null;a.stationArt();}
    last=song;lastArt=wiimArt;retry=0;int req=++lookup;
    if(enabled()&&(song.contains(" — ")||!wiimArt.isEmpty())){
     String target=song,url=wiimArt;
     a.background.execute(()->{
-     Bitmap direct=null;
-     if(!url.isEmpty())try{direct=decode(get(url));}catch(Exception ignored){}
-     Bitmap b=direct!=null?direct:online(target);
+     Bitmap b=resolve(target,url,!station.isEmpty());
      a.ui(()->{if(req==lookup&&token==a.artToken){
       if(b!=null)display(b);else retry=android.os.SystemClock.elapsedRealtime()+60000;
      }});
@@ -169,9 +228,12 @@ final class Artwork {
   return song;
  }
  void display(Bitmap b){
+  currentImage=b;
+  if(a.artImage!=null&&a.cover!=null){
   a.artImage.setBackground(a.shape(a.panel,24));a.artImage.setPadding(0,0,0,0);
   a.artImage.setScaleType(ImageView.ScaleType.FIT_CENTER);a.artImage.setImageBitmap(b);
   a.artImage.setVisibility(0);a.cover.setVisibility(8);a.accent(b);
+  }
   if(a.playback!=null&&(a.wiiMView==null||a.playback.hasLocal()||a.playback.remote()))a.playback.supplyArt(b);
  }
  // The screen and the receiver use one lookup for the same recording.

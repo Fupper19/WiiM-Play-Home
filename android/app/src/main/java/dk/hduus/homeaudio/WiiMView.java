@@ -20,6 +20,7 @@ final class WiiMView {
  final Map<String,State> rooms=new LinkedHashMap<>();
  String pinned="",selected="",artKey="";
  long sequence,refresh;
+ Bitmap lastBitmap;
  int generation;
  boolean closed;
  static class State {
@@ -41,10 +42,22 @@ final class WiiMView {
  static JSONObject metadata(JSONObject data){
   for(java.util.Iterator<String> it=data.keys();it.hasNext();){
    String key=it.next();
-   if("metadata".equalsIgnoreCase(key.trim())&&data.optJSONObject(key)!=null)return data.optJSONObject(key);
+   if("metadata".equalsIgnoreCase(key.trim())){
+    if(data.optJSONObject(key)!=null)return data.optJSONObject(key);
+    try{return new JSONObject(data.optString(key));}catch(JSONException ignored){}
+   }
   }
   return data;
  }
+ static String field(JSONObject data,String... keys){
+  for(String key:keys){
+   String v=PlayerTools.decode(value(data,key));
+   if(!v.isEmpty()&&!v.matches("(?i)unknown|n/a|none|null|not available")&&!v.contains("://"))return v;
+  }
+  return "";
+ }
+ static String track(JSONObject j){return field(j,"title","trackTitle","songTitle","trackName","streamTitle","icy-title");}
+ static String artistName(JSONObject j){return field(j,"artist","artistName","trackArtist","albumArtist");}
  static String safeArt(String host,String raw){
   String url=raw.trim().replace("&amp;","&");
   if(url.startsWith("/")&&!url.startsWith("//"))url="http://"+host+url;
@@ -62,7 +75,7 @@ final class WiiMView {
   if(label.isEmpty()||"unknown".equalsIgnoreCase(label)||label.contains("://")||"0".equals(label))return "";
   return label;
  }
- static String cover(JSONObject m){return value(m,"albumArtURL","albumArtURI","artUrl","coverUrl","picurl");}
+ static String cover(JSONObject m){return PlayerTools.decode(value(m,"albumArtURL","albumArtURI","artUrl","coverUrl","picurl","albumArt","cover","artworkUrl"));}
  static String choose(Map<String,State> map,String pin,String previous){
   Map<String,String> leaders=new HashMap<>();
   for(Map.Entry<String,State> e:map.entrySet())if(e.getValue().playing)
@@ -124,6 +137,21 @@ final class WiiMView {
  JSONObject read(String id,String cmd)throws Exception{
   return new JSONObject(a.request(id,a.schemes.getOrDefault(id,"https"),cmd));
  }
+ static void readSong(State s,JSONObject m,JSONObject status){
+  s.station=channel(m);
+  if(s.station.isEmpty())s.station=channel(status);
+  String title=track(m),other=track(status);
+  if(title.isEmpty()||Artwork.same(s.station,title)&&!other.isEmpty()){
+   s.track=other;s.artist=artistName(status);
+   if(s.artist.isEmpty())s.artist=artistName(m);
+  }else{
+   s.track=title;s.artist=artistName(m);
+   if(s.artist.isEmpty()&&(other.isEmpty()||other.equals(title)))s.artist=artistName(status);
+  }
+  if(Artwork.same(s.station,s.artist))s.artist="";
+  String[] p=Artwork.parse(s.station,s.track).split(" — ",2);
+  if(p.length==2&&(s.artist.isEmpty()||Artwork.same(p[0],s.artist))){s.artist=p[0];s.track=p[1];}
+ }
  State fetch(String id){
   State s=new State();
   try{
@@ -135,19 +163,11 @@ final class WiiMView {
    JSONObject m=null;
    try{JSONObject data=read(id,"getMetaInfo");m=metadata(data);}catch(Exception ignored){}
    if(m==null)m=new JSONObject();
-   s.track=PlayerTools.decode(value(m,"title"));
-   if(s.track.isEmpty())s.track=PlayerTools.decode(value(j,"title"));
-   s.artist=PlayerTools.decode(value(m,"artist"));
-   if(s.artist.isEmpty())s.artist=PlayerTools.decode(value(j,"artist"));
-   s.station=channel(m);
-   if(s.station.isEmpty())s.station=channel(j);
+   readSong(s,m,j);
    s.url=cover(m);if(s.url.isEmpty())s.url=cover(j);
    s.quality=a.quality(m);if(s.quality.isEmpty())s.quality=a.quality(j);
    String bits=value(m,"bitDepth");if(bits.matches("[1-9][0-9]?"))s.quality+="  "+bits+" bit";
-   if(s.artist.isEmpty()){
-    String[] p=Artwork.parse(s.station,s.track).split(" — ",2);
-    if(p.length==2){s.artist=p[0];s.track=p[1];}
-   }
+
    JSONArray list=read(id,"multiroom:getSlaveList").optJSONArray("slave_list");
    if(list!=null)for(int i=0;i<list.length();i++){
     JSONObject member=list.getJSONObject(i);String ip=member.optString("ip");
@@ -178,6 +198,21 @@ final class WiiMView {
    a.handler.postDelayed(this,a.foregroundUI?2200:5500);
   }
  };
+ static boolean ownsRoom(String destination,String selected,State s){
+  return !destination.isEmpty()&&(selected.equals(destination)||s.members.containsKey(destination));
+ }
+ static String[] displaySong(State s,String station,String appSong,String fileName){
+  String[] pair=appSong.split(" — ",2);
+  if(pair.length==2)return new String[]{pair[1],pair[0]};
+  if(!fileName.isEmpty()){
+   if(!appSong.isEmpty())return new String[]{appSong,s.artist};
+   if(s.track.isEmpty()||s.track.equals("stream")||s.track.matches("(?i).*\\.(mp3|flac|wav|m4a|ogg|opus)"))
+    return new String[]{fileName,""};
+  }
+  if(!appSong.isEmpty()&&(s.track.isEmpty()||Artwork.same(station,s.track)||s.artist.isEmpty()))
+   return new String[]{appSong,""};
+  return new String[]{s.track,s.artist};
+ }
  void render(){
   selected=choose(rooms,pinned,selected);
   State s=rooms.get(selected);
@@ -191,23 +226,35 @@ final class WiiMView {
    return;
   }
   room.setText(name(selected)+(s.members.isEmpty()?"":"  +  "+String.join("  +  ",s.members.values())));
-  final String station=s.station.isEmpty()?a.stationFor(selected,s.track):s.station;
-  boolean sameOutput=selected.equals(a.ip)||s.members.containsKey(a.ip);
-  String fallback=sameOutput?a.pictures.last:"";
-  String[] pair=fallback.split(" — ",2);
-  boolean useSong=pair.length==2&&(s.track.isEmpty()||s.track.equals(station));
-  String shown=useSong?pair[1]:s.track;
-  String performer=useSong?pair[0]:s.artist;
+  PlaybackService p=a.playback;
+  boolean mine=p!=null&&ownsRoom(p.destination,selected,s);
+  boolean ownRadio=mine&&a.playingRadioOnWiiM();
+  boolean ownFile=mine&&p.index>=0&&p.source!=null&&p.source.equals(a.artworkUri);
+  final String station=ownRadio?p.name:ownFile?"":s.station.isEmpty()?a.stationFor(selected,s.track):s.station;
+  String fallback=ownRadio?a.wiimRadioSong():ownFile?a.pictures.localTitle:"";
+  String fileName=ownFile?p.name:"";
+  String[] song=displaySong(s,station,fallback,fileName);
+  String shown=song[0],performer=song[1];
+  Bitmap known=(ownFile||ownRadio&&fallback.equals(a.pictures.last)&&
+    (fallback.equals(shown)||fallback.equals(performer+" — "+shown)))?a.pictures.currentImage:null;
   title.setText(shown.isEmpty()?(station.isEmpty()?t("Afspiller","Playing","Wiedergabe"):station):shown);
   artist.setText(performer);details.setText((s.source+"   "+s.quality).trim());
   String key=selected+"\n"+shown+"\n"+performer+"\n"+s.url+"\n"+station;
   if(a.playback!=null&&!key.equals(artKey)&&!a.playback.hasLocal()&&!a.playback.remote())a.playback.clearImage();
   if(a.playback!=null)a.playback.follow(selected,a.schemes.getOrDefault(selected,"https"),title.getText().toString(),performer.isEmpty()?name(selected):performer,true,null,station);
-  if(key.equals(artKey)&&android.os.SystemClock.elapsedRealtime()<refresh)return;
+  if(known!=null){
+   if(!key.equals(artKey)||lastBitmap!=known){
+    generation++;artKey=key;lastBitmap=known;refresh=Long.MAX_VALUE;image.setImageBitmap(known);
+   }
+   return;
+  }
+  if(key.equals(artKey)&&lastBitmap==null&&android.os.SystemClock.elapsedRealtime()<refresh)return;
+  lastBitmap=null;
   artKey=key;refresh=Long.MAX_VALUE;int ticket=++generation;
   int logo=a.logoFor(station);if(logo==0)logo=a.logoFor(s.track);
   image.setImageResource(logo==0?R.drawable.logo:logo);
-  if(!a.pictures.enabled())return;
+  // The caller already looks up artwork for the active Android source.
+  if(!a.pictures.enabled()||ownRadio&&fallback.contains(" — ")||ownFile&&s.url.isEmpty())return;
   String host=selected;
   boolean radio=!station.isEmpty();
   a.background.execute(()->{

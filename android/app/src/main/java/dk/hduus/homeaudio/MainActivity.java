@@ -722,7 +722,7 @@ default:return 0;}}
  final Runnable startDiscovery=()->{
   if(disposed||exiting||!foregroundUI||discoveryStarted)return;
   discoveryStarted=true;
-  if(!scanning)scan(false);
+  if(!this.scanning)scan(false);
   handler.postDelayed(()->{if(!disposed&&!exiting){readLibrary(false);checkUpdates(false);}},850);
  };
  @Override protected void onResume(){

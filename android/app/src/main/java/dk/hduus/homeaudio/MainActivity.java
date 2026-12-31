@@ -108,7 +108,7 @@ default:return 0;}}
  android.graphics.drawable.Drawable art=artImage.getDrawable();
  accent(art instanceof android.graphics.drawable.BitmapDrawable?((android.graphics.drawable.BitmapDrawable)art).getBitmap():null);
  }if(mini!=null)mini.setText((playing?"▶  ":"Ⅱ  ")+title.getText());}
- void about(){new AlertDialog.Builder(this).setTitle("Home Audio Player 1.5").setMessage("unofficial controller for wiim devices\n\n"+tr("Udviklet af HDUUS i samarbejde med ChatGPT","Developed by HDUUS with ChatGPT","Entwickelt von HDUUS mit ChatGPT")+"\nGPL v3+").setPositiveButton("OK",null).show();}
+ void about(){new AlertDialog.Builder(this).setTitle("Home Audio Player 1.6").setMessage("unofficial controller for wiim devices\n\n"+tr("Udviklet af HDUUS i samarbejde med ChatGPT","Developed by HDUUS with ChatGPT","Entwickelt von HDUUS mit ChatGPT")+"\nGPL v3+").setPositiveButton("OK",null).show();}
  @Override public void onCreate(Bundle b){super.onCreate(b);
   audio=(AudioManager)getSystemService(AUDIO_SERVICE);setVolumeControlStream(AudioManager.STREAM_MUSIC);
   prefs=getSharedPreferences("audio_settings",MODE_PRIVATE);appearance();country=tr("Alle lande","All countries","Alle Länder");favorites.addAll(prefs.getStringSet("favorites",Collections.emptySet()));repeat=prefs.getBoolean("repeat",false);shuffle=prefs.getBoolean("shuffle",false);recentStation=prefs.getString("recent","");
@@ -150,7 +150,7 @@ default:return 0;}}
    if(!ip.isEmpty()){output.setText(tr("Lydudgang: WiiM ","Output: WiiM ","Ausgabe: WiiM ")+ip);schemes.put(ip,b.getString("scheme","https"));if(!current.isEmpty())title.setText(current);refreshArt();}
   }
   if(!current.isEmpty()){title.setText(current);refreshArt();}
-  autoConnect=ip.isEmpty()&&!prefs.getString("lastAddress","").isEmpty();checkUpdates(false);readLibrary(false);scan(false);home();if(b!=null&&"settings".equals(b.getString("page")))settings();bindService(new Intent(this,PlaybackService.class),connection,Context.BIND_AUTO_CREATE);handler.postDelayed(poll,2500);
+  autoConnect=ip.isEmpty()&&!prefs.getString("lastAddress","").isEmpty();checkUpdates(false);readLibrary(false);scan(false);home();if(b!=null&&"settings".equals(b.getString("page")))settings();bindService(new Intent(this,PlaybackService.class),connection,Context.BIND_AUTO_CREATE);handler.postDelayed(poll,900);
  }
  void attach(LinearLayout target,View v,LinearLayout.LayoutParams p){if(v.getParent() instanceof android.view.ViewGroup)((android.view.ViewGroup)v.getParent()).removeView(v);target.addView(v,p);}
  boolean autoConnect;
@@ -203,7 +203,10 @@ default:return 0;}}
   // Only reconnect after a fresh probe, never from a cached IP alone.
  }
  final MobileUpdates updates=new MobileUpdates(this);
- void checkUpdates(boolean manual){updates.check(manual);}
+ void checkUpdates(boolean manual){
+  if(getPackageName().endsWith(".test16")){if(manual)notice(tr("Separat testudgave. Brug GitHub til opdatering.","Test edition. Update via GitHub.","Testversion. Aktualisierung über GitHub."));return;}
+  updates.check(manual);
+ }
  final ExecutorService background=Executors.newFixedThreadPool(3);
  final ArrayList<Uri> library=new ArrayList<>();
  final Map<Uri,String> labels=new HashMap<>();
@@ -369,7 +372,9 @@ default:return 0;}}
    if(streamInfo.isEmpty()&&playing)streamInfo=tr("Lydkvalitet ikke oplyst","Quality unavailable","Audioqualität unbekannt");
   }
   qualityLine.setText(streamInfo);qualityLine.setVisibility(streamInfo.isEmpty()?View.GONE:View.VISIBLE);
-  if(isStation())track=pictures.radio(track);
+  boolean watching=privateIp(ip)&&!streaming();
+  if(isStation()||watching)track=pictures.radio(track);
+  if(watching&&current.isEmpty())title.setText(device(ip));
   else if(!pictures.localTitle.isEmpty()&&!pictures.localTitle.equals(current))track=pictures.localTitle;
   if(isStation()&&playing&&track.isEmpty())track=tr("Ingen sangoplysninger","No song information","Keine Titelinformationen");
   if(isStation()&&pictures.retry>0)track+="  ·  "+tr("Prøver cover igen","Retrying cover","Cover wird erneut gesucht");
@@ -385,35 +390,56 @@ default:return 0;}}
   queueButton.setText(queueLabel());
  }
  boolean isStation(){for(String[] s:stations)if(s[0].equals(current))return true;return false;}
+ String observed="";
+ void reflect(String state){
+  if(playback==null||wiiMView!=null||!privateIp(ip)||streaming())return;
+  if(!state.equals("play")&&!state.equals("playing")&&!state.equals("pause")){playback.unfollow();return;}
+  String[] pair=remoteSong.split(" — | - ",2);
+  String line=pair[pair.length-1];
+  playback.follow(ip,schemes.getOrDefault(ip,"https"),line.isEmpty()?(current.isEmpty()?device(ip):current):line,pair.length>1?pair[0]:device(ip),!state.equals("pause"),null);
+ }
  void remoteInfo(JSONObject j){
   String info=quality(j);if(!info.isEmpty())wiimQuality=info;
   duration=j.optLong("totlen",0);position=j.optLong("curpos",0);
   String track=PlayerTools.decode(j.optString("Title",j.optString("title")));
   String artist=PlayerTools.decode(j.optString("Artist",j.optString("artist")));
   remoteSong=track.equals(current)||"stop".equals(j.optString("status"))?"":PlayerTools.song(artist,track);
+  String state=WiiMView.value(j,"status").toLowerCase(Locale.ROOT);
+  String identity=ip+"|"+track+"|"+artist+"|"+state+"|"+j.optString("mode");
+  if(!identity.equals(observed)){
+   observed=identity;extraSong="";nextMeta=0;
+   if(privateIp(ip)&&!streaming()){refreshArt();if(playback!=null&&wiiMView==null)playback.clearImage();}
+  }
   if(!Renderer.other(ip)&&(!streaming()||playback.index<0)&&!"stop".equals(j.optString("status"))){
+   String fromStatus=WiiMView.safeArt(ip,WiiMView.cover(j));
+   if(!fromStatus.isEmpty())pictures.wiimArt=fromStatus;
+   int token=artToken;
    String a=ip,station=current;
    if(!metaBusy&&SystemClock.elapsedRealtime()>=nextMeta){
-    metaBusy=true;nextMeta=SystemClock.elapsedRealtime()+12000;
+    metaBusy=true;nextMeta=SystemClock.elapsedRealtime()+3000;
     background.execute(()->{
      try{
-      JSONObject m=new JSONObject(request(a,schemes.getOrDefault(a,"https"),"getMetaInfo")).optJSONObject("metaData");
+      JSONObject m=WiiMView.metadata(new JSONObject(request(a,schemes.getOrDefault(a,"https"),"getMetaInfo")));
       if(m!=null){
        String q=quality(m);
-       String title=m.optString("title",m.optString("Title"));
-       String song=PlayerTools.song(PlayerTools.decode(m.optString("artist",m.optString("Artist"))),PlayerTools.decode(title));
-       String coverURL=m.optString("albumArtURI",m.optString("albumArtUrl",m.optString("artUrl")));
-       ui(()->{if(a.equals(ip)&&current.equals(station)&&playing){
-        if(!title.equals(station))extraSong=song;
-        if(isStation()&&(coverURL.startsWith("https://")||coverURL.startsWith("http://"+a+"/")||coverURL.startsWith("http://"+a+":")))pictures.wiimArt=coverURL;
+       String title=WiiMView.value(m,"title");
+       String song=PlayerTools.song(PlayerTools.decode(WiiMView.value(m,"artist")),PlayerTools.decode(title));
+       String coverURL=WiiMView.cover(m);
+       ui(()->{if(token==artToken&&a.equals(ip)&&current.equals(station)&&playing){
+        extraSong=title.equals(station)?"":song;
+        String valid=WiiMView.safeArt(a,coverURL);
+        pictures.wiimArt=valid.isEmpty()?fromStatus:valid;
+        if(!extraSong.isEmpty()&&(remoteSong.isEmpty()||!remoteSong.contains(" — ")))remoteSong=extraSong;
         if(!q.isEmpty())wiimQuality=q;
+        reflect(state);
        }});
       }
      }catch(Exception ignored){}finally{ui(()->metaBusy=false);}
     });
    }
    if(!extraSong.isEmpty()&&(remoteSong.isEmpty()||artist.isEmpty()&&extraSong.endsWith(track)))remoteSong=extraSong;
-  }else extraSong="";
+  }else {extraSong="";pictures.wiimArt="";}
+  reflect(state);
  }
  void timer(){
   int[] times={0,15,30,45,60,90};
@@ -691,6 +717,7 @@ default:return 0;}}
    wave.setVisibility(prefs.getInt("spectrum",0)==2?View.GONE:View.VISIBLE);
    attach(miniInfo,wave,new LinearLayout.LayoutParams(-1,dp(22)));
   }}
+ WiiMView wiiMView;
  void home(){
   reset("home");dragging=false;
   LinearLayout top=row();
@@ -735,6 +762,8 @@ default:return 0;}}
   weighted(controls,playButton);weighted(controls,button("■",this::stop));weighted(controls,button("▶│",()->step(1)));
   deck.addView(controls);attach(deck,volumeLabel,new LinearLayout.LayoutParams(-1,dp(48)));
   if(full){refreshTools();return;}
+  Button wiim=button(tr("WiiM   ·   Se hvad der spiller","WiiM   ·   Now playing in all rooms","WiiM   ·   Aktuelle Wiedergabe"),()->{if(wiiMView==null)wiiMView=new WiiMView(this);});
+  body.addView(wiim,new LinearLayout.LayoutParams(-1,dp(48)));
   homeTools();
   for(String[] s:stations)if(s[0].equals(recentStation)){
    body.addView(button(tr("Senest: ","Recent: ","Zuletzt: ")+s[0],()->playRadio(s)));break;
@@ -1070,8 +1099,9 @@ default:return 0;}}
  final Runnable poll=new Runnable(){public void run(){if(disposed)return;retryConnection();if(!ip.isEmpty()&&!remotePoll){remotePoll=true;String a=ip;worker.execute(()->{try{JSONObject j=new JSONObject(request(a,schemes.getOrDefault(a,"https"),"getPlayerStatus"));String s=j.optString("status","").toLowerCase(Locale.ROOT);ui(()->{if(ip.equals(a)){failures=0;source=Renderer.other(a)?outputType():Speaker.source(j.optString("mode"));
  if("stop".equals(s)||"0".equals(j.optString("mode")))source=tr("Inaktiv","Idle","Inaktiv");
  else if(source.isEmpty())source=tr("Ukendt kilde","Unknown source","Unbekannte Quelle");
- updateOutput();remoteInfo(j);wiimMuted="1".equals(j.optString("mute"));try{remoteVolume=Integer.parseInt(j.optString("vol","-1"));}catch(Exception ignored){remoteVolume=-1;}updateVolume();active(s.equals("play")||s.equals("playing"));if(playing)report(tr("Afspiller","Playing","Wiedergabe"));else if(s.equals("pause"))report("Pause");else if(s.equals("stop"))report(tr("Stoppet","Stopped","Gestoppt"));}});}catch(Exception e){ui(()->{if(ip.equals(a)){failures++;source=tr("Ingen forbindelse","Offline","Offline");updateOutput();remoteVolume=-1;updateVolume();active(false);report(tr("Enheden svarer ikke","Device not responding","Gerät antwortet nicht"));}});}finally{ui(()->remotePoll=false);}});}handler.postDelayed(this,3000);}};
+ updateOutput();remoteInfo(j);wiimMuted="1".equals(j.optString("mute"));try{remoteVolume=Integer.parseInt(j.optString("vol","-1"));}catch(Exception ignored){remoteVolume=-1;}updateVolume();active(s.equals("play")||s.equals("playing"));if(playing)report(tr("Afspiller","Playing","Wiedergabe"));else if(s.equals("pause"))report("Pause");else if(s.equals("stop"))report(tr("Stoppet","Stopped","Gestoppt"));}});}catch(Exception e){ui(()->{if(ip.equals(a)){failures++;if(failures>=2&&playback!=null&&wiiMView==null)playback.unfollow();source=tr("Ingen forbindelse","Offline","Offline");updateOutput();remoteVolume=-1;updateVolume();active(false);report(tr("Enheden svarer ikke","Device not responding","Gerät antwortet nicht"));}});}finally{ui(()->remotePoll=false);}});}handler.postDelayed(this,foregroundUI?1800:4500);}};
  void showDestination(String addr){
+  if(playback!=null)playback.unfollow();observed="";
   source="";failures=0;rememberOutput(addr);remoteSong="";extraSong="";wiimQuality="";nextMeta=0;duration=position=0;
   ip=addr;if(eqButton!=null)eqButton.setText(eqLabel());remoteVolume=-1;wiimMuted=false;
   lastPhoneVolume=phoneVolume();updateVolume();
@@ -1220,5 +1250,5 @@ default:return 0;}}
  @Override protected void onSaveInstanceState(Bundle b){
   super.onSaveInstanceState(b);b.putBoolean("full",full);b.putString("ip",ip);b.putString("scheme",schemes.getOrDefault(ip,"https"));b.putString("page",page);b.putString("track",current);b.putStringArrayList("devices",devices);if(files.size()<100)b.putParcelableArrayList("files",files);
  }
- @Override protected void onDestroy(){disposed=true;cast.close();handler.removeCallbacksAndMessages(null);if(playback!=null)playback.listener=null;try{unbindService(connection);}catch(Exception ignored){}if(outputDialog!=null)outputDialog.dismiss();background.shutdownNow();scanner.shutdownNow();deviceChecks.shutdownNow();worker.shutdownNow();super.onDestroy();}
+ @Override protected void onDestroy(){if(wiiMView!=null)wiiMView.screen.dismiss();disposed=true;cast.close();handler.removeCallbacksAndMessages(null);if(playback!=null)playback.listener=null;try{unbindService(connection);}catch(Exception ignored){}if(outputDialog!=null)outputDialog.dismiss();background.shutdownNow();scanner.shutdownNow();deviceChecks.shutdownNow();worker.shutdownNow();super.onDestroy();}
 }

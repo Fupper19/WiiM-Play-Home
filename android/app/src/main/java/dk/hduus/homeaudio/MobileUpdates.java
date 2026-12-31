@@ -59,7 +59,7 @@ final class MobileUpdates {
    if(!"https".equals(u.getProtocol())||!(h.equals("github.com")||h.equals("api.github.com")||h.endsWith(".githubusercontent.com")))throw new IOException();
    HttpURLConnection c=(HttpURLConnection)u.openConnection();
    c.setConnectTimeout(6000);c.setReadTimeout(14000);c.setInstanceFollowRedirects(false);
-   c.setRequestProperty("User-Agent","HomeAudioPlayerAndroid/1.5");
+   c.setRequestProperty("User-Agent","HomeAudioPlayerAndroid/1.6");
    try{
     int code=c.getResponseCode();
     if(code>=300&&code<400){u=new URL(u,c.getHeaderField("Location"));continue;}

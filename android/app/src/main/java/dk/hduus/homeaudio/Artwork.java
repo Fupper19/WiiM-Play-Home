@@ -125,8 +125,18 @@ final class Artwork {
  int lookup;
  void reset(){dr=last=localTitle=wiimArt=lastArt="";nextDR=retry=0;lookup++;}
  boolean enabled(){return a.prefs.getBoolean("onlineArt",true);}
+ static Bitmap resolve(String target,String url,boolean radio){
+  // Radio artwork commonly identifies the station rather than the track.
+  if(radio&&target.contains(" — ")){
+   Bitmap b=online(target);if(b!=null)return b;
+  }
+  if(!url.isEmpty())try{
+   Bitmap b=decode(get(url));if(b!=null)return b;
+  }catch(Exception ignored){}
+  return radio?null:online(target);
+ }
  String radio(String raw){
-  String station=a.current;int token=a.artToken;
+  String station=a.isStation()?a.current:"";int token=a.artToken;
   long now=android.os.SystemClock.elapsedRealtime();
   if(enabled()&&a.playing&&station.startsWith("DR ")&&now>=nextDR){
    nextDR=now+15000;
@@ -140,9 +150,9 @@ final class Artwork {
   }
   String song=parse(station,raw);
   if(!dr.isEmpty()&&!song.contains(" — "))song=dr;
-  if(!song.equals(last)&&!last.isEmpty()&&wiimArt.equals(lastArt))wiimArt="";
+
   if(!song.equals(last)||!lastArt.equals(wiimArt)||now>=retry&&retry>0){
-   if(!song.equals(last))a.stationArt();
+   if(!song.equals(last)||!lastArt.equals(wiimArt))a.stationArt();
    last=song;lastArt=wiimArt;retry=0;int req=++lookup;
    if(enabled()&&(song.contains(" — ")||!wiimArt.isEmpty())){
     String target=song,url=wiimArt;
@@ -162,6 +172,7 @@ final class Artwork {
   a.artImage.setBackground(a.shape(a.panel,24));a.artImage.setPadding(0,0,0,0);
   a.artImage.setScaleType(ImageView.ScaleType.FIT_CENTER);a.artImage.setImageBitmap(b);
   a.artImage.setVisibility(0);a.cover.setVisibility(8);a.accent(b);
+  if(a.playback!=null&&(a.wiiMView==null||a.playback.hasLocal()||a.playback.remote()))a.playback.supplyArt(b);
  }
  // The screen and the receiver use one lookup for the same recording.
  static final class Track {

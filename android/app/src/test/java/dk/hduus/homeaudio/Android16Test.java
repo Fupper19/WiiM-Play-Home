@@ -37,12 +37,24 @@ public class Android16Test {
   PlaybackService p=Robolectric.buildService(PlaybackService.class).create().get();
   Bitmap b=Bitmap.createBitmap(640,640,Bitmap.Config.ARGB_8888);
   p.follow("192.168.0.4","https","Title","Artist",true,b);
-  MediaMetadata m=p.session.getController().getMetadata();
+  MediaMetadata m=p.displayMetadata();
   assertEquals("Title",m.getString(MediaMetadata.METADATA_KEY_TITLE));
   assertEquals(320,m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART).getWidth());
   p.follow("192.168.0.4","https","Next","Artist",true,null);
   assertNull(p.image);
-  assertTrue((p.session.getController().getPlaybackState().getActions()&PlaybackState.ACTION_PLAY_FROM_MEDIA_ID)!=0);
+  assertNull(p.displayMetadata().getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART));
+  assertEquals("Next",p.displayMetadata().getString(MediaMetadata.METADATA_KEY_TITLE));
+  assertEquals("Artist",p.displayMetadata().getString(MediaMetadata.METADATA_KEY_ARTIST));
+  assertTrue((p.displayState().getActions()&PlaybackState.ACTION_PLAY_FROM_MEDIA_ID)!=0);
+  p.onDestroy();
+ }
+ @Test public void appStartedWiiMRadio(){
+  PlaybackService p=Robolectric.buildService(PlaybackService.class).create().get();
+  p.destination="192.168.0.2";p.index=-1;
+  p.externalSong(p.destination,"Band — New");
+  assertEquals("New",p.displayMetadata().getString(MediaMetadata.METADATA_KEY_TITLE));
+  p.externalSong("192.168.0.9","Wrong");
+  assertEquals("Band",p.displayMetadata().getString(MediaMetadata.METADATA_KEY_ARTIST));
   p.onDestroy();
  }
  @Test public void carCatalogAndWidget(){

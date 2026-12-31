@@ -93,7 +93,7 @@ final class WiiMView {
   info.addView(a.button(t("Luk","Close","Schließen"),screen::dismiss));
   pinned=a.prefs.getString("viewRoom16","");
   screen.setContentView(root);
-  screen.setOnDismissListener(d->{closed=true;a.wiiMView=null;if(a.playback!=null)a.playback.unfollow();a.handler.removeCallbacks(tick);pool.shutdownNow();generation++;});
+  screen.setOnDismissListener(d->{closed=true;a.wiiMView=null;if(a.playback!=null){a.playback.unfollow();if(MainActivity.privateIp(a.ip)&&!a.streaming())a.refreshArt();}a.handler.removeCallbacks(tick);pool.shutdownNow();generation++;});
   screen.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
   screen.show();picker.requestFocus();render();tick.run();
  }
@@ -196,6 +196,7 @@ final class WiiMView {
   title.setText(shown.isEmpty()?(station.isEmpty()?t("Afspiller","Playing","Wiedergabe"):station):shown);
   artist.setText(performer);details.setText((s.source+"   "+s.quality).trim());
   String key=selected+"\n"+shown+"\n"+performer+"\n"+s.url+"\n"+station;
+  if(a.playback!=null&&!key.equals(artKey)&&!a.playback.hasLocal()&&!a.playback.remote())a.playback.clearImage();
   if(a.playback!=null)a.playback.follow(selected,a.schemes.getOrDefault(selected,"https"),title.getText().toString(),performer.isEmpty()?name(selected):performer,true,null);
   if(key.equals(artKey)&&android.os.SystemClock.elapsedRealtime()<refresh)return;
   artKey=key;refresh=Long.MAX_VALUE;int ticket=++generation;

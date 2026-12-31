@@ -375,7 +375,7 @@ default:return 0;}}
   boolean watching=privateIp(ip)&&!streaming();
   if(isStation()||watching)track=pictures.radio(track);
   if(watching&&current.isEmpty())title.setText(device(ip));
-  else if(!pictures.localTitle.isEmpty()&&!pictures.localTitle.equals(current))track=pictures.localTitle;
+  else if(!isStation()&&!pictures.localTitle.isEmpty()&&!pictures.localTitle.equals(current))track=pictures.localTitle;
   if(isStation()&&playing&&track.isEmpty())track=tr("Ingen sangoplysninger","No song information","Keine Titelinformationen");
   if(isStation()&&pictures.retry>0)track+="  ·  "+tr("Prøver cover igen","Retrying cover","Cover wird erneut gesucht");
   songLine.setText(track);songLine.setVisibility(track.isEmpty()?View.GONE:View.VISIBLE);
@@ -392,7 +392,9 @@ default:return 0;}}
  boolean isStation(){for(String[] s:stations)if(s[0].equals(current))return true;return false;}
  String observed="";
  void reflect(String state){
-  if(playback==null||wiiMView!=null||!privateIp(ip)||streaming())return;
+  if(playback==null||!privateIp(ip))return;
+  if(streaming()){playback.externalSong(ip,remoteSong);return;}
+  if(wiiMView!=null)return;
   if(!state.equals("play")&&!state.equals("playing")&&!state.equals("pause")){playback.unfollow();return;}
   String[] pair=remoteSong.split(" — | - ",2);
   String line=pair[pair.length-1];
@@ -408,11 +410,11 @@ default:return 0;}}
   String identity=ip+"|"+track+"|"+artist+"|"+state+"|"+j.optString("mode");
   if(!identity.equals(observed)){
    observed=identity;extraSong="";nextMeta=0;
-   if(privateIp(ip)&&!streaming()){refreshArt();if(playback!=null&&wiiMView==null)playback.clearImage();}
+   if(privateIp(ip)&&(!streaming()||playback.index<0)){refreshArt();if(playback!=null&&wiiMView==null)playback.clearImage();}
   }
   if(!Renderer.other(ip)&&(!streaming()||playback.index<0)&&!"stop".equals(j.optString("status"))){
    String fromStatus=WiiMView.safeArt(ip,WiiMView.cover(j));
-   if(!fromStatus.isEmpty())pictures.wiimArt=fromStatus;
+   if(!fromStatus.isEmpty()&&pictures.wiimArt.isEmpty())pictures.wiimArt=fromStatus;
    int token=artToken;
    String a=ip,station=current;
    if(!metaBusy&&SystemClock.elapsedRealtime()>=nextMeta){

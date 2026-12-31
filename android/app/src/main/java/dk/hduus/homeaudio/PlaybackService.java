@@ -249,7 +249,7 @@ public class PlaybackService extends Service {
  void playOn(String a,String scheme,ArrayList<Uri> list,int pos,boolean r,boolean s){unfollow();
   playRemote(a,scheme,list,pos,r,s,list.get(pos),displayName(list.get(pos)));
  }
- void playRemote(String a,String scheme,ArrayList<Uri> list,int pos,boolean r,boolean s,Uri item,String title){clearImage();
+ void playRemote(String a,String scheme,ArrayList<Uri> list,int pos,boolean r,boolean s,Uri item,String title){unfollow();clearImage();
   exiting=false;
   closeStream();releasePlayer();
   queue=new ArrayList<>(list);index=pos;repeat=r;shuffle=s;
@@ -495,6 +495,7 @@ public class PlaybackService extends Service {
  void follow(String host,String scheme,String title,String artist,boolean active,Bitmap art){
   if(destroyed||hasLocal()||remote()||!Room.privateIp(host))return;
   if(!host.equals(followIp)||!followTitle.equals(title)||!followArtist.equals(artist))clearImage();
+  else if(active==followPlaying&&art==null&&followScheme.equals(scheme))return;
   followIp=host;followScheme=scheme;followTitle=title;followArtist=artist;followPlaying=active;
   if(art!=null)image=small(art);
   publishState();
@@ -510,7 +511,7 @@ public class PlaybackService extends Service {
   if(foreground)publish();else publishState();
  }
  void updateRadioArt(){
-  if(index>=0||song.isEmpty()||!followIp.isEmpty())return;
+  if(index>=0||song.isEmpty()||!followIp.isEmpty()||remote())return;
   String key=name+"\n"+song;
   if(key.equals(imageKey))return;
   clearImage();imageKey=key;
@@ -534,6 +535,10 @@ public class PlaybackService extends Service {
   try{startForegroundService(new Intent(this,PlaybackService.class));}catch(IllegalStateException ignored){}
   begin(Uri.parse(result.url),result.name,new ArrayList<>(),-1,false,false);
  }
+ void externalSong(String host,String track){
+  if(!host.equals(destination)||index>=0||track.equals(song)||destroyed)return;
+  song=track;clearImage();publishState();
+ }
  void transport(String action){
   if(!followIp.isEmpty()&&!hasLocal()&&!remote()){
    String target=followIp,scheme=followScheme,cmd=action.equals("toggle")?"onepause":action;
@@ -547,6 +552,7 @@ public class PlaybackService extends Service {
   if("resume".equals(action)){if(!remote()&&!hasLocal())playStation("",true);else resumePlayback();return;}
   if(!"next".equals(action)&&!"prev".equals(action))return;
   int delta=action.equals("next")?1:-1;
+  if(index<0&&remote()){command("setPlayerCmd:"+action);return;}
   if(index<0&&!remote()&&source!=null){
    List<CarBrowser.Station> rows=CarBrowser.stations(this);
    for(int i=0;i<rows.size();i++)if(rows.get(i).url.equals(source.toString())){
@@ -565,15 +571,21 @@ public class PlaybackService extends Service {
   boolean available=!followIp.isEmpty()||hasLocal()||remote()||playing;
   PlayerWidget.render(this,available?this:null,available?pair[0]:"Home Audio Player",available?pair[1]:"",available?image:null,playing||followPlaying);
  }
- void publishState(){
-  if(destroyed)return;
+ MediaMetadata displayMetadata(){
   String[] pair=nowText();
   MediaMetadata.Builder metadata=new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,pair[0]).putString(MediaMetadata.METADATA_KEY_ARTIST,pair[1]);
   if(image!=null)metadata.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART,image);
-  session.setMetadata(metadata.build());
+  return metadata.build();
+ }
+ PlaybackState displayState(){
   boolean active=playing||followPlaying;
   int state=active?PlaybackState.STATE_PLAYING:ready||!followIp.isEmpty()?PlaybackState.STATE_PAUSED:player!=null||radio!=null?PlaybackState.STATE_BUFFERING:PlaybackState.STATE_STOPPED;
-  session.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_PLAY_PAUSE|PlaybackState.ACTION_STOP|PlaybackState.ACTION_SKIP_TO_NEXT|PlaybackState.ACTION_SKIP_TO_PREVIOUS|PlaybackState.ACTION_PLAY_FROM_MEDIA_ID|PlaybackState.ACTION_PLAY_FROM_SEARCH).setState(state,PlaybackState.PLAYBACK_POSITION_UNKNOWN,active?1:0).build());
+  return new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_PLAY_PAUSE|PlaybackState.ACTION_STOP|PlaybackState.ACTION_SKIP_TO_NEXT|PlaybackState.ACTION_SKIP_TO_PREVIOUS|PlaybackState.ACTION_PLAY_FROM_MEDIA_ID|PlaybackState.ACTION_PLAY_FROM_SEARCH).setState(state,PlaybackState.PLAYBACK_POSITION_UNKNOWN,active?1:0).build();
+ }
+ void publishState(){
+  if(destroyed)return;
+  session.setMetadata(displayMetadata());
+  session.setPlaybackState(displayState());
   refreshWidget();
  }
  void publish(){if(destroyed)return;updateRadioArt();publishState();PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);session.setSessionActivity(open);

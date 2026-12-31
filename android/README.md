@@ -1,8 +1,8 @@
-# Home Audio Player for Android 1.6.2
+# Home Audio Player for Android 1.6.5
 
 [All platforms](../README.md) · [Linux Mint edition](../linux/README.md)
 
-**[Download the Android APK](https://github.com/Fupper19/WiiM-Play-Home/releases/download/android-1.6.2/Home-Audio-Player-Android-1.6.2.apk)** · [Release notes and SHA-256](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/android-1.6.2)
+**[Download the Android APK](https://github.com/Fupper19/WiiM-Play-Home/releases/download/android-1.6.5/Home-Audio-Player-Android-1.6.5.apk)** · [Release notes and SHA-256](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/android-1.6.5)
 
 Play radio, local tracks and DLNA libraries on your phone, tablet, WiiM or compatible DLNA and Google Cast receivers. Connect to the same Wi-Fi and select **Output → Find devices**. You can also enter a WiiM's local IPv4 address.
 
@@ -12,7 +12,23 @@ Play radio, local tracks and DLNA libraries on your phone, tablet, WiiM or compa
 - WiiM Mini discovery, WiiM multiroom, equalizer and sleep timer
 - Danish, English and German interfaces with light, dark and automatic themes
 
-Requires Android 8.0 or later. Install over the official 1.5 release to keep its data. The separate 1.6.x test builds have their own settings and widgets. If you have been testing, add the widget belonging to the official app.
+Requires Android 8.0 or later. Install over the official 1.6.2 release to keep its data. The separate 1.6.x test builds have their own settings and widgets. If you have been testing, add the widget belonging to the official app.
+
+## Android 1.6.5
+
+### Dansk
+
+Installer 1.6.5 oven i den officielle 1.6.2 for at beholde indstillinger og favoritter. Du kan også vælge **Indstillinger → Søg efter opdateringer** i den officielle app og godkende installationen. Testudgaverne har egne indstillinger og widgets.
+
+- Appen åbner startskærmen, før den søger efter enheder. Google Cast indlæses, når du åbner listen over lydudgange.
+- Vælg din WiiM og start en radiokanal. **Cover til WiiM Home** kan sende kanalnavn, kunstner, sangtitel og albumcover til kompatible WiiM-afspillere. Det afhænger af radiostationen og afspilleren, hvad du ser.
+- Lad Android-enheden være på samme wi-fi under afspilning. For at spille direkte på WiiM kan du slå **Cover til WiiM Home** fra og vælge kanalen igen. Funktionen kræver **Onlinecovers og DR-info**.
+- Under **WiiM** betyder **Cover klar**, at billedet kan hentes. **Cover hentet** betyder, at billedet er blevet hentet. **Direkte** betyder, at WiiM selv henter radiostreamen.
+- Widgetten viser kanalnavnet som tekst ved siden af sangens cover, titel og kunstner, når oplysningerne er tilgængelige.
+
+### English
+
+The home screen opens before device discovery and Google Cast loads on demand. **Artwork for WiiM Home** uses Android to relay compatible radio streams with track information and artwork over the local network. Availability depends on the station and receiver. Keep Android on the same Wi-Fi and enable online covers. For direct playback, disable the feature and select the station again.
 
 ## New in 1.6.2
 
@@ -20,10 +36,6 @@ Requires Android 8.0 or later. Install over the official 1.5 release to keep its
 - Choose **WiiM** on Home to follow the most recently active room or pin one player. View current artwork and track information, including playback started outside the app when the receiver provides metadata.
 - Faster track changes, lock screen artwork and Android Auto radio browsing with favorites first. Android Auto availability depends on the device and installation source.
 - **Settings → Check for updates** starts a manual check. Automatic checks are enabled by default and run at startup at most once per day following a successful check. Confirm the download and installation when prompted.
-
-### Dansk
-
-Installer 1.6.2 oven i den officielle 1.5. Vælg **Indstillinger → Søg efter opdateringer** for at søge nu. Testudgaverne bruger deres egne indstillinger. Tilføj widgetten **Home Audio Player 1.6.2** fra den officielle app, hvis du brugte en testwidget. Radiokanalens navn vises som tekst ved siden af albumcover, titel og kunstner, når oplysningerne er tilgængelige.
 
 ## New in 1.5
 

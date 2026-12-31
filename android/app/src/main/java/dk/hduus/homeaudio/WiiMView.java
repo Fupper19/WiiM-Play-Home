@@ -56,6 +56,12 @@ final class WiiMView {
   }catch(Exception ignored){}
   return "";
  }
+ static String channel(JSONObject data){
+  String raw=value(data,"stationName","radioName","station","radioStation","icy-name");
+  String label=PlayerTools.decode(raw).replaceAll("[\\r\\n\\t]+"," ").trim();
+  if(label.isEmpty()||"unknown".equalsIgnoreCase(label)||label.contains("://")||"0".equals(label))return "";
+  return label;
+ }
  static String cover(JSONObject m){return value(m,"albumArtURL","albumArtURI","artUrl","coverUrl","picurl");}
  static String choose(Map<String,State> map,String pin,String previous){
   Map<String,String> leaders=new HashMap<>();
@@ -133,8 +139,8 @@ final class WiiMView {
    if(s.track.isEmpty())s.track=PlayerTools.decode(value(j,"title"));
    s.artist=PlayerTools.decode(value(m,"artist"));
    if(s.artist.isEmpty())s.artist=PlayerTools.decode(value(j,"artist"));
-   s.station=value(m,"station","radioName","stationName");
-   if(s.station.isEmpty())s.station=PlayerTools.decode(value(j,"radioName","station","stationName"));
+   s.station=channel(m);
+   if(s.station.isEmpty())s.station=channel(j);
    s.url=cover(m);if(s.url.isEmpty())s.url=cover(j);
    s.quality=a.quality(m);if(s.quality.isEmpty())s.quality=a.quality(j);
    String bits=value(m,"bitDepth");if(bits.matches("[1-9][0-9]?"))s.quality+="  "+bits+" bit";
@@ -185,8 +191,7 @@ final class WiiMView {
    return;
   }
   room.setText(name(selected)+(s.members.isEmpty()?"":"  +  "+String.join("  +  ",s.members.values())));
-  String station=s.station;
-  if(station.isEmpty()&&selected.equals(a.ip)&&a.isStation())station=a.current;
+  final String station=s.station.isEmpty()?a.stationFor(selected,s.track):s.station;
   boolean sameOutput=selected.equals(a.ip)||s.members.containsKey(a.ip);
   String fallback=sameOutput?a.pictures.last:"";
   String[] pair=fallback.split(" — ",2);
@@ -197,7 +202,7 @@ final class WiiMView {
   artist.setText(performer);details.setText((s.source+"   "+s.quality).trim());
   String key=selected+"\n"+shown+"\n"+performer+"\n"+s.url+"\n"+station;
   if(a.playback!=null&&!key.equals(artKey)&&!a.playback.hasLocal()&&!a.playback.remote())a.playback.clearImage();
-  if(a.playback!=null)a.playback.follow(selected,a.schemes.getOrDefault(selected,"https"),title.getText().toString(),performer.isEmpty()?name(selected):performer,true,null);
+  if(a.playback!=null)a.playback.follow(selected,a.schemes.getOrDefault(selected,"https"),title.getText().toString(),performer.isEmpty()?name(selected):performer,true,null,station);
   if(key.equals(artKey)&&android.os.SystemClock.elapsedRealtime()<refresh)return;
   artKey=key;refresh=Long.MAX_VALUE;int ticket=++generation;
   int logo=a.logoFor(station);if(logo==0)logo=a.logoFor(s.track);
@@ -208,7 +213,7 @@ final class WiiMView {
   a.background.execute(()->{
    Bitmap result=Artwork.resolve(PlayerTools.song(performer,shown),safeArt(host,s.url),radio);
    a.ui(()->{if(!closed&&ticket==generation){
-    if(result!=null){image.setImageBitmap(result);if(a.playback!=null)a.playback.follow(host,a.schemes.getOrDefault(host,"https"),title.getText().toString(),performer.isEmpty()?name(host):performer,true,result);}else refresh=android.os.SystemClock.elapsedRealtime()+60000;
+    if(result!=null){image.setImageBitmap(result);if(a.playback!=null)a.playback.follow(host,a.schemes.getOrDefault(host,"https"),title.getText().toString(),performer.isEmpty()?name(host):performer,true,result,station);}else refresh=android.os.SystemClock.elapsedRealtime()+60000;
    }});
   });
  }

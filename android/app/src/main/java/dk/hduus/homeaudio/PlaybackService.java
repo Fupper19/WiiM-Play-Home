@@ -239,7 +239,7 @@ public class PlaybackService extends Service {
   replaceInfo(null);
   cancelTransfer();
   generation++;
-  destination="";
+  destination="";reportedStation="";
   if(stream!=null){stream.close();stream=null;}
  }
  void command(String cmd){
@@ -482,6 +482,12 @@ public class PlaybackService extends Service {
  void releasePlayer(){song="";if(radio!=null){androidx.media3.exoplayer.ExoPlayer old=radio;radio=null;old.release();}ready=false;if(eq!=null){try{eq.release();}catch(Exception ignored){}eq=null;}if(player!=null){player.release();player=null;}}
  PendingIntent action(String a,int id){return PendingIntent.getService(this,id,new Intent(this,PlaybackService.class).setAction(a),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);}
  // A selected network player is observed only. Do not start a second audio stream.
+ String followStation="",reportedStation="";
+ String widgetStation(){
+  if(!followIp.isEmpty())return followStation;
+  if(index>=0||source==null||!networkTrack(source))return "";
+  return remote()&&!reportedStation.isEmpty()?reportedStation:name;
+ }
  String followIp="",followScheme="",followTitle="",followArtist="",imageKey="";
  boolean followPlaying,destroyed;
  Bitmap image;
@@ -490,13 +496,16 @@ public class PlaybackService extends Service {
  void clearImage(){image=null;imageKey="";imageEpoch++;}
  void unfollow(){
   if(followIp.isEmpty())return;
-  followIp="";followPlaying=false;clearImage();publishState();
+  followIp="";followStation="";followPlaying=false;clearImage();publishState();
  }
  void follow(String host,String scheme,String title,String artist,boolean active,Bitmap art){
+  follow(host,scheme,title,artist,active,art,"");
+ }
+ void follow(String host,String scheme,String title,String artist,boolean active,Bitmap art,String station){
   if(destroyed||hasLocal()||remote()||!Room.privateIp(host))return;
-  if(!host.equals(followIp)||!followTitle.equals(title)||!followArtist.equals(artist))clearImage();
+  if(!host.equals(followIp)||!followTitle.equals(title)||!followArtist.equals(artist)||!followStation.equals(station))clearImage();
   else if(active==followPlaying&&art==null&&followScheme.equals(scheme))return;
-  followIp=host;followScheme=scheme;followTitle=title;followArtist=artist;followPlaying=active;
+  followStation=station;followIp=host;followScheme=scheme;followTitle=title;followArtist=artist;followPlaying=active;
   if(art!=null)image=small(art);
   publishState();
  }
@@ -535,8 +544,11 @@ public class PlaybackService extends Service {
   try{startForegroundService(new Intent(this,PlaybackService.class));}catch(IllegalStateException ignored){}
   begin(Uri.parse(result.url),result.name,new ArrayList<>(),-1,false,false);
  }
- void externalSong(String host,String track){
-  if(!host.equals(destination)||index>=0||track.equals(song)||destroyed)return;
+ void externalSong(String host,String track){externalSong(host,track,"");}
+ void externalSong(String host,String track,String station){
+  if(!host.equals(destination)||index>=0||destroyed)return;
+  if(track.equals(song)&&reportedStation.equals(station))return;
+  reportedStation=station;
   song=track;clearImage();publishState();
  }
  void transport(String action){

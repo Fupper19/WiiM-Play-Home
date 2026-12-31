@@ -64,4 +64,54 @@ public class Android16Test {
   assertTrue(rows.stream().anyMatch(s->s.name.equals("DR P3")));
   assertNotNull(android.view.LayoutInflater.from(c).inflate(R.layout.player_widget,null).findViewById(R.id.w_artist));
  }
+ @Test public void stationWhileSongChangesAndAfterSwitchToLocal(){
+  PlaybackService p=Robolectric.buildService(PlaybackService.class).create().get();
+  p.source=android.net.Uri.parse("https://example.org/p3");
+  p.name="DR P3";p.index=-1;
+  p.song="Artist — First";
+  assertEquals("DR P3",p.widgetStation());
+  p.song="Artist — Next";
+  assertEquals("DR P3",p.widgetStation());
+  p.destination="192.168.1.5";
+  p.externalSong(p.destination,p.song,"Radio Als");
+  assertEquals("Radio Als",p.widgetStation());
+  p.index=0;
+  assertEquals("",p.widgetStation());
+  p.onDestroy();
+ }
+ @Test public void wiimStationChangesEvenWhenTitleStaysTheSame()throws Exception{
+  PlaybackService p=Robolectric.buildService(PlaybackService.class).create().get();
+  String host="192.168.0.4";
+  String name=WiiMView.channel(new JSONObject().put("RadioName","4452205033"));
+  assertEquals("DR P3",name);
+  p.follow(host,"https","News","Studio",true,null,name);
+  assertEquals(name,p.widgetStation());
+  p.follow(host,"https","News","Studio",true,null,"DR P1");
+  assertEquals("DR P1",p.widgetStation());
+  p.follow("192.168.0.9","https","Music","Band",true,null,"");
+  assertEquals("",p.widgetStation());
+  assertEquals("",WiiMView.channel(new JSONObject().put("station","http://example.org")));
+  p.unfollow();assertEquals("",p.widgetStation());
+  p.onDestroy();
+ }
+ @Test public void radioTextOnlyAndRestoreMusicLayout(){
+  android.content.Context c=RuntimeEnvironment.getApplication();
+  android.widget.RemoteViews rv=new android.widget.RemoteViews(c.getPackageName(),R.layout.player_widget);
+  PlayerWidget.bindText(rv,"DR P3","Song","Artist");
+  android.view.View v=rv.apply(c,new android.widget.FrameLayout(c));
+  assertEquals("DR P3",((android.widget.TextView)v.findViewById(R.id.w_station)).getText().toString());
+  assertEquals(android.view.View.VISIBLE,v.findViewById(R.id.w_station).getVisibility());
+  assertEquals(android.view.View.GONE,v.findViewById(R.id.w_art).getVisibility());
+  assertEquals("Song",((android.widget.TextView)v.findViewById(R.id.w_title)).getText().toString());
+  assertEquals("Artist",((android.widget.TextView)v.findViewById(R.id.w_artist)).getText().toString());
+  PlayerWidget.bindText(rv,"DR P3","DR P3","Home Audio Player");
+  rv.reapply(c,v);
+  assertEquals(android.view.View.GONE,v.findViewById(R.id.w_title).getVisibility());
+  assertEquals(android.view.View.GONE,v.findViewById(R.id.w_artist).getVisibility());
+  PlayerWidget.bindText(rv,"","Song","Artist");
+  rv.reapply(c,v);
+  assertEquals(android.view.View.GONE,v.findViewById(R.id.w_station).getVisibility());
+  assertEquals(android.view.View.VISIBLE,v.findViewById(R.id.w_art).getVisibility());
+  assertEquals(android.view.View.VISIBLE,v.findViewById(R.id.w_title).getVisibility());
+ }
 }

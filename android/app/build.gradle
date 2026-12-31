@@ -6,10 +6,10 @@ android {
   applicationId 'dk.hduus.homeaudio.mobile'
   minSdk 26
   targetSdk 34
-  versionCode 16003
-  versionName '1.6.3'
+  versionCode 16004
+  versionName '1.6.4'
  }
- buildTypes { debug { applicationIdSuffix '.test163'; versionNameSuffix '-test' } }
+ buildTypes { debug { applicationIdSuffix '.test164'; versionNameSuffix '-test' } }
  compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }
 dependencies { implementation 'androidx.media3:media3-exoplayer:1.5.1' }

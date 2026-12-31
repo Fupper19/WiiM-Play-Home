@@ -213,4 +213,80 @@ public class Android16Test {
    assertNotSame(cover,((android.graphics.drawable.BitmapDrawable)view.image.getDrawable()).getBitmap());
   }finally{view.screen.dismiss();p.onDestroy();}
  }
+
+ private static RadioLink link()throws Exception{
+  java.net.InetAddress ip=java.net.InetAddress.getByName("127.0.0.1");
+  return new RadioLink(ip,ip,"https://example.invalid/radio","P3 & P4","audio/mpeg");
+ }
+ @Test public void initialRadioMetadataAndNoRestart()throws Exception{
+  try(RadioLink radio=link()){
+   radio.frame=new RadioLink.Frame("Test & Test — A < B",null,new byte[]{3},1);
+   List<String> calls=new ArrayList<>();
+   Renderer r=new Renderer(){
+    @Override org.w3c.dom.Element call(String action,String args)throws Exception{
+     calls.add(action);
+     if(action.equals("SetAVTransportURI")){
+      org.w3c.dom.Element root=Dlna.xml("<test>"+args+"</test>").getDocumentElement();
+      assertEquals(radio.stream(),Dlna.val(root,"CurrentURI"));
+      org.w3c.dom.Element d=Dlna.xml(Dlna.val(root,"CurrentURIMetaData")).getDocumentElement();
+      assertEquals("A < B",Dlna.val(d,"title"));
+      assertEquals("Test & Test",Dlna.val(d,"artist"));
+      assertEquals("P3 & P4",Dlna.val(d,"channelName"));
+      assertEquals("object.item.audioItem.audioBroadcast",Dlna.val(d,"class"));
+      assertEquals(radio.cover(),Dlna.val(d,"albumArtURI"));
+     }
+     return null;
+    }
+   };
+   r.startRadio(new TrackInfo(radio));
+   RadioLink.Frame old=radio.frame;
+   radio.update("Changed");
+   radio.attach(old,null,new byte[]{5});
+   assertNull(radio.frame.bytes);
+   assertEquals(Arrays.asList("SetAVTransportURI","Play"),calls);
+  }
+ }
+ @Test public void unchangedBytesWithAndWithoutIcy()throws Exception{
+  try(RadioLink radio=link()){
+   byte[] original=new byte[RadioLink.INTERVAL*2];
+   new Random(2).nextBytes(original);
+   java.io.ByteArrayOutputStream data=new java.io.ByteArrayOutputStream();
+   for(int i=0;i<original.length;i+=4096){
+    data.write(original,i,4096);data.write(i==0?RadioLink.block("Første",""):new byte[]{0});
+   }
+   java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+   radio.pump(new java.io.ByteArrayInputStream(data.toByteArray()),out,4096,false);
+   assertArrayEquals(original,out.toByteArray());assertEquals("Første",radio.frame.song);
+   radio.attach(radio.frame,null,new byte[]{1,2});
+   out.reset();
+   radio.pump(new java.io.ByteArrayInputStream(data.toByteArray()),out,4096,true);
+   byte[] tagged=out.toByteArray();
+   assertEquals("Første",Artwork.icyTitle(new java.io.ByteArrayInputStream(tagged),RadioLink.INTERVAL));
+   int size=(tagged[RadioLink.INTERVAL]&255)*16;
+   String metadata=new String(tagged,RadioLink.INTERVAL+1,size,"UTF-8");
+   assertTrue(metadata.contains(radio.cover(radio.frame)));
+   assertEquals(original.length+size+2,tagged.length);
+   for(int i=0;i<original.length;i++)assertEquals(original[i],tagged[i<RadioLink.INTERVAL?i:i+size+1]);
+   assertEquals(0,tagged[tagged.length-1]);
+  }
+ }
+ @Test public void coverChangesOnSameConnectionAddress()throws Exception{
+  try(RadioLink radio=link()){
+   String first="";
+   for(int i=1;i<=2;i++){
+    byte[] image=new byte[]{(byte)i,42,13};
+    radio.frame=new RadioLink.Frame("Music "+i,null,image,i);
+    String next=radio.cover(radio.frame);
+    assertNotEquals(first,next);
+    for(String url:new String[]{radio.cover(),next}){
+     try(java.io.InputStream in=new java.net.URL(url).openStream()){assertArrayEquals(image,Artwork.read(in));}
+    }
+    if(i>1){
+     java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL(first).openConnection();
+     assertEquals(404,c.getResponseCode());c.disconnect();
+    }
+    first=next;
+   }
+  }
+ }
 }

@@ -10,6 +10,13 @@ import java.util.concurrent.*;
 final class TrackInfo implements Closeable {
  final String title,artist,album;
  String cover;
+ RadioLink radio;
+ TrackInfo(RadioLink link){
+  radio=link;
+  String[] pair=link.frame.song.split(" — ",2);
+  title=pair.length==2?pair[1]:pair[0].isEmpty()?link.station:pair[0];
+  artist=pair.length==2?pair[0]:"";album=link.station;cover=link.cover();
+ }
  private TrackServer server;
  private static final ExecutorService prepare=Executors.newFixedThreadPool(2);
  private Future<?> warming;
@@ -56,5 +63,5 @@ final class TrackInfo implements Closeable {
   }catch(Exception ignored){info.close();}
   return info;
  }
- public void close(){if(warming!=null)warming.cancel(false);if(server!=null)server.close();}
+ public void close(){if(radio!=null)radio.close();if(warming!=null)warming.cancel(false);if(server!=null)server.close();}
 }

@@ -36,12 +36,40 @@ public class PlaybackService extends Service {
  String destination="", protocol="";
  TrackServer stream;
  TrackInfo currentInfo;
+ RadioLink radioLink(){return currentInfo==null?null:currentInfo.radio;}
+ boolean tryRadio(){return getSharedPreferences("audio_settings",MODE_PRIVATE).getBoolean("wiimRadio164",true)
+   &&getSharedPreferences("audio_settings",MODE_PRIVATE).getBoolean("onlineArt",true);}
+ void fallbackRadio(int token,String host,String scheme){
+  if(generation!=token||radioLink()==null||source==null||!host.equals(destination))return;
+  String url=source.toString();
+  replaceInfo(null);song="";clearImage();ready=false;
+  network.execute(()->{
+   if(token!=generation)return;
+   try{
+    requireOK(host,scheme,"setPlayerCmd:play:"+url);
+    main.post(()->{if(generation==token)watchTrack(token,host,scheme,0,false);});
+   }catch(Exception e){main.post(()->{if(generation==token)remoteError();});}
+  });
+ }
  void replaceInfo(TrackInfo next){
   if(currentInfo!=null)currentInfo.close();
   currentInfo=next;
  }
  TrackInfo startTrack(String host,String scheme,Uri track,String label,Dlna.Entry entry,TrackServer server,boolean live,java.util.function.BooleanSupplier valid)throws Exception{
   String cmd="setPlayerCmd:play:"+(server==null?track.toString():server.url());
+  if(live&&server==null&&Room.privateIp(host)&&tryRadio()){
+   Renderer radioReceiver=Renderer.forRadio(host);
+   if(radioReceiver!=null&&valid.getAsBoolean()){
+    RadioLink link=null;
+    try{
+     link=RadioLink.create(host,track.toString(),label);
+     if(!valid.getAsBoolean())throw new java.io.IOException();
+     TrackInfo info=new TrackInfo(link);
+     radioReceiver.startRadio(info);
+     return info;
+    }catch(Exception ignored){if(link!=null)link.close();}
+   }
+  }
   Renderer receiver=Renderer.receiver(host);
   if(receiver!=null&&!live){
    TrackInfo info=null;
@@ -297,6 +325,11 @@ public class PlaybackService extends Service {
      main.post(()->{
       if(token!=generation)return;
       if(transferring){watchTrack(token,a,scheme,0,started);return;}
+      RadioLink link=radioLink();
+      if(link!=null&&!link.connected&&!pausedByUser&&!state.startsWith("pause")){
+       if(link.failed||state.equals("error")||misses>=5){fallbackRadio(token,a,scheme);return;}
+       watchTrack(token,a,scheme,misses+1,false);return;
+      }
       if(state.equals("error")){remoteError();return;}
       if(state.equals("pause")||state.equals("paused")){pausedByUser=true;stopped=0;}
       if(state.equals("play")||state.equals("playing")){

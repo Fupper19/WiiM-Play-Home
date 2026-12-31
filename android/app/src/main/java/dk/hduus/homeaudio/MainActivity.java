@@ -108,7 +108,7 @@ default:return 0;}}
  android.graphics.drawable.Drawable art=artImage.getDrawable();
  accent(art instanceof android.graphics.drawable.BitmapDrawable?((android.graphics.drawable.BitmapDrawable)art).getBitmap():null);
  }if(mini!=null)mini.setText((playing?"▶  ":"Ⅱ  ")+title.getText());}
- void about(){new AlertDialog.Builder(this).setTitle("Home Audio Player 1.6.3").setMessage("unofficial controller for wiim devices\n\n"+tr("Udviklet af HDUUS i samarbejde med ChatGPT","Developed by HDUUS with ChatGPT","Entwickelt von HDUUS mit ChatGPT")+"\nGPL v3+").setPositiveButton("OK",null).show();}
+ void about(){new AlertDialog.Builder(this).setTitle("Home Audio Player 1.6.4").setMessage("unofficial controller for wiim devices\n\n"+tr("Udviklet af HDUUS i samarbejde med ChatGPT","Developed by HDUUS with ChatGPT","Entwickelt von HDUUS mit ChatGPT")+"\nGPL v3+").setPositiveButton("OK",null).show();}
  @Override public void onCreate(Bundle b){super.onCreate(b);
   audio=(AudioManager)getSystemService(AUDIO_SERVICE);setVolumeControlStream(AudioManager.STREAM_MUSIC);
   prefs=getSharedPreferences("audio_settings",MODE_PRIVATE);appearance();country=tr("Alle lande","All countries","Alle Länder");favorites.addAll(prefs.getStringSet("favorites",Collections.emptySet()));repeat=prefs.getBoolean("repeat",false);shuffle=prefs.getBoolean("shuffle",false);recentStation=prefs.getString("recent","");
@@ -204,7 +204,7 @@ default:return 0;}}
  }
  final MobileUpdates updates=new MobileUpdates(this);
  void checkUpdates(boolean manual){
-  if(getPackageName().endsWith(".test163")){if(manual)notice(tr("Separat testudgave. Brug GitHub til opdatering.","Test edition. Update via GitHub.","Testversion. Aktualisierung über GitHub."));return;}
+  if(getPackageName().endsWith(".test164")){if(manual)notice(tr("Separat testudgave. Brug GitHub til opdatering.","Test edition. Update via GitHub.","Testversion. Aktualisierung über GitHub."));return;}
   updates.check(manual);
  }
  final ExecutorService background=Executors.newFixedThreadPool(3);
@@ -400,6 +400,8 @@ default:return 0;}}
   return streaming()&&playback.index<0&&playback.source!=null&&privateIp(playback.destination);
  }
  String wiimRadioSong(){
+  RadioLink link=playback.radioLink();
+  if(link!=null)return pictures.linked(link);
   return pictures.radio(playback.name,remoteSong,playback.source.toString(),playback.playing);
  }
  void reflect(String state){
@@ -414,6 +416,10 @@ default:return 0;}}
  void remoteInfo(JSONObject j){
   String info=quality(j);if(!info.isEmpty())wiimQuality=info;
   duration=j.optLong("totlen",0);position=j.optLong("curpos",0);
+  // Don't feed the initial DLNA title back into the live radio lookup.
+  if(playingRadioOnWiiM()&&playback.radioLink()!=null){
+   remoteStation=playback.name;remoteSong=wiimRadioSong();return;
+  }
   String track=WiiMView.track(j);
   String artist=WiiMView.artistName(j);
   remoteSong=track.equals(current)||"stop".equals(j.optString("status"))?"":PlayerTools.song(artist,track);
@@ -1109,6 +1115,10 @@ default:return 0;}}
  body.addView(visuals());
  body.addView(text(tr("VU · LIVE følger appens lyd. DEMO er en animation, også ved netværksafspilning.","LIVE uses app audio. DEMO is animated, including remote playback.","LIVE nutzt App-Ton. DEMO ist animiert, auch bei Netzwerkgeräten."),14,muted));
  body.addView(button("Radio Browser · "+tr("Automatiske logoer","Automatic logos","Automatische Logos")+(prefs.getBoolean("logos",true)?"  ✓":"  ×"),()->{prefs.edit().putBoolean("logos",!prefs.getBoolean("logos",true)).apply();settings();}));
+ body.addView(button(tr("Cover til WiiM Home","Artwork for WiiM Home","Cover für WiiM Home")+(prefs.getBoolean("wiimRadio164",true)?"  ✓":"  ×"),()->{
+  prefs.edit().putBoolean("wiimRadio164",!prefs.getBoolean("wiimRadio164",true)).apply();settings();
+ }));
+ body.addView(text(tr("Test med netradio via Android. Kræver onlinecovers og samme wi-fi. Vælg kanalen igen efter ændring. Slå fra for direkte afspilning.","Test internet radio via Android. Requires online covers and the same Wi-Fi. Reselect the station after changing. Turn off for direct playback.","Internetradio über Android testen. Erfordert Online-Cover und dasselbe WLAN. Sender nach Änderung neu wählen. Ausschalten für direkte Wiedergabe."),13,muted));
  body.addView(button(tr("Onlinecovers og DR-info","Online covers and DR info","Online-Cover und DR-Info")+(pictures.enabled()?"  ✓":"  ×"),()->{
   prefs.edit().putBoolean("onlineArt",!pictures.enabled()).apply();refreshArt();if(index>=0&&playback!=null)loadCover(playback.source);settings();
  }));

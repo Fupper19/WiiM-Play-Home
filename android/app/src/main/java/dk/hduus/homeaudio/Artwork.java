@@ -171,6 +171,19 @@ final class Artwork {
   }catch(Exception ignored){}
   return radio?null:online(target);
  }
+ String linked(RadioLink link){
+  RadioLink.Frame f=link.frame;
+  String key=link.base;
+  if(!radioKey.equals(key)||!last.equals(f.song)){
+   lookup++;radioKey=key;last=f.song;lastArt=wiimArt=dr=icy="";retry=0;
+   currentImage=null;a.stationArt();
+  }
+  PlaybackService p=a.playback;
+  p.externalSong(p.destination,f.song,link.station);
+  if(f.image!=null&&f.image!=currentImage)display(f.image);
+  else if(f.image!=null&&p.image==null)p.supplyArt(f.image);
+  return f.song;
+ }
  String radio(String raw){
   return radio(a.isStation()?a.current:"",raw,"",a.playing);
  }

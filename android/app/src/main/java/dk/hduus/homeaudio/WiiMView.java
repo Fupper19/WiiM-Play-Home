@@ -233,12 +233,24 @@ final class WiiMView {
   final String station=ownRadio?p.name:ownFile?"":s.station.isEmpty()?a.stationFor(selected,s.track):s.station;
   String fallback=ownRadio?a.wiimRadioSong():ownFile?a.pictures.localTitle:"";
   String fileName=ownFile?p.name:"";
-  String[] song=displaySong(s,station,fallback,fileName);
+  RadioLink relay=ownRadio?p.radioLink():null;
+  String[] song=displaySong(relay==null?s:new State(),station,fallback,fileName);
   String shown=song[0],performer=song[1];
   Bitmap known=(ownFile||ownRadio&&fallback.equals(a.pictures.last)&&
     (fallback.equals(shown)||fallback.equals(performer+" — "+shown)))?a.pictures.currentImage:null;
   title.setText(shown.isEmpty()?(station.isEmpty()?t("Afspiller","Playing","Wiedergabe"):station):shown);
   artist.setText(performer);details.setText((s.source+"   "+s.quality).trim());
+  if(ownRadio){
+   if(relay==null)details.setText(station+" · "+t("Direkte","Direct","Direkt"));
+   else{
+    RadioLink.Frame f=relay.frame;
+    String info=relay.icyRequested?"ICY":t("Uden ICY","No ICY","Ohne ICY");
+    String art=f.bytes==null?t("Intet cover","No cover","Kein Cover"):
+     relay.fetched==f.id?t("Cover hentet","Cover fetched","Cover abgerufen"):t("Cover klar","Cover ready","Cover bereit");
+    details.setMaxLines(2);
+    details.setText(station+" · DLNA · "+info+" · "+art);
+   }
+  }
   String key=selected+"\n"+shown+"\n"+performer+"\n"+s.url+"\n"+station;
   if(a.playback!=null&&!key.equals(artKey)&&!a.playback.hasLocal()&&!a.playback.remote())a.playback.clearImage();
   if(a.playback!=null)a.playback.follow(selected,a.schemes.getOrDefault(selected,"https"),title.getText().toString(),performer.isEmpty()?name(selected):performer,true,null,station);
@@ -254,7 +266,7 @@ final class WiiMView {
   int logo=a.logoFor(station);if(logo==0)logo=a.logoFor(s.track);
   image.setImageResource(logo==0?R.drawable.logo:logo);
   // The caller already looks up artwork for the active Android source.
-  if(!a.pictures.enabled()||ownRadio&&fallback.contains(" — ")||ownFile&&s.url.isEmpty())return;
+  if(relay!=null||!a.pictures.enabled()||ownRadio&&fallback.contains(" — ")||ownFile&&s.url.isEmpty())return;
   String host=selected;
   boolean radio=!station.isEmpty();
   a.background.execute(()->{

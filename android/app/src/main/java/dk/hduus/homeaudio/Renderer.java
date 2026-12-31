@@ -94,14 +94,31 @@ class Renderer {
   for(Renderer r:known.values())if(id.equals(r.host)&&r.av!=null)return r;
   return null;
  }
+ static Renderer forRadio(String host){
+  Renderer found=receiver(host);
+  if(found!=null||!Room.privateIp(host))return found;
+  // A remembered WiiM may be selected before multicast discovery finishes.
+  try{
+   URL url=new URL("http://"+host+":49152/description.xml");
+   Renderer r=describe(url,Dlna.request(url,null,null));
+   known.put(r.key,r);return r;
+  }catch(Exception ignored){return null;}
+ }
+ synchronized void startRadio(TrackInfo info)throws Exception{
+  String link=info.radio.stream();
+  call("SetAVTransportURI",tag("CurrentURI",link)+tag("CurrentURIMetaData",didl(link,info)));
+  call("Play","<Speed>1</Speed>");
+ }
  static String didl(String link,TrackInfo info){
+  boolean radio=info!=null&&info.radio!=null;
   String fields=tag("dc:title",info==null?"Home Audio Player":info.title);
+  if(radio)fields+=tag("upnp:channelName",info.album);
   if(info!=null){
    if(!info.artist.isEmpty())fields+=tag("dc:creator",info.artist)+tag("upnp:artist",info.artist);
    if(!info.album.isEmpty())fields+=tag("upnp:album",info.album);
    if(!info.cover.isEmpty())fields+=tag("upnp:albumArtURI",info.cover);
   }
-  return "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\"><item id=\"1\" parentID=\"0\" restricted=\"1\">"+fields+"<upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo=\"http-get:*:"+mime(link)+":*\">"+esc(link)+"</res></item></DIDL-Lite>";
+  return "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\"><item id=\"1\" parentID=\"0\" restricted=\"1\">"+fields+"<upnp:class>object.item.audioItem."+(radio?"audioBroadcast":"musicTrack")+"</upnp:class><res protocolInfo=\"http-get:*:"+mime(link)+":*\">"+esc(link)+"</res></item></DIDL-Lite>";
  }
  String state()throws Exception{
   String s=Dlna.val(call("GetTransportInfo",""),"CurrentTransportState");

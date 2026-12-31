@@ -520,7 +520,11 @@ public class PlaybackService extends Service {
   if(foreground)publish();else publishState();
  }
  void updateRadioArt(){
-  if(index>=0||song.isEmpty()||!followIp.isEmpty()||remote())return;
+  if(index>=0||!followIp.isEmpty()||remote())return;
+  if(song.isEmpty()){
+   if(!imageKey.isEmpty())clearImage();
+   return;
+  }
   String key=name+"\n"+song;
   if(key.equals(imageKey))return;
   clearImage();imageKey=key;

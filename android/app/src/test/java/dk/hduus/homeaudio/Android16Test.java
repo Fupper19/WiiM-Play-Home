@@ -94,24 +94,61 @@ public class Android16Test {
   p.unfollow();assertEquals("",p.widgetStation());
   p.onDestroy();
  }
- @Test public void radioTextOnlyAndRestoreMusicLayout(){
+ @Test public void radioCoverAlongsideStationAndRestoreMusicLayout(){
   android.content.Context c=RuntimeEnvironment.getApplication();
   android.widget.RemoteViews rv=new android.widget.RemoteViews(c.getPackageName(),R.layout.player_widget);
-  PlayerWidget.bindText(rv,"DR P3","Song","Artist");
+  Bitmap cover=Bitmap.createBitmap(64,64,Bitmap.Config.ARGB_8888);
+  PlayerWidget.bindTrack(rv,"DR P3","Song","Artist",cover);
   android.view.View v=rv.apply(c,new android.widget.FrameLayout(c));
   assertEquals("DR P3",((android.widget.TextView)v.findViewById(R.id.w_station)).getText().toString());
   assertEquals(android.view.View.VISIBLE,v.findViewById(R.id.w_station).getVisibility());
-  assertEquals(android.view.View.GONE,v.findViewById(R.id.w_art).getVisibility());
+  android.widget.ImageView picture=v.findViewById(R.id.w_art);
+  assertEquals(android.view.View.VISIBLE,picture.getVisibility());
+  assertEquals(64,((android.graphics.drawable.BitmapDrawable)picture.getDrawable()).getBitmap().getWidth());
   assertEquals("Song",((android.widget.TextView)v.findViewById(R.id.w_title)).getText().toString());
   assertEquals("Artist",((android.widget.TextView)v.findViewById(R.id.w_artist)).getText().toString());
-  PlayerWidget.bindText(rv,"DR P3","DR P3","Home Audio Player");
+  PlayerWidget.bindTrack(rv,"DR P3","DR P3","Home Audio Player",null);
   rv.reapply(c,v);
+  assertEquals(android.view.View.GONE,picture.getVisibility());
+  assertEquals(android.view.View.VISIBLE,v.findViewById(R.id.w_station).getVisibility());
   assertEquals(android.view.View.GONE,v.findViewById(R.id.w_title).getVisibility());
   assertEquals(android.view.View.GONE,v.findViewById(R.id.w_artist).getVisibility());
-  PlayerWidget.bindText(rv,"","Song","Artist");
+  PlayerWidget.bindTrack(rv,"","Song","Artist",cover);
   rv.reapply(c,v);
   assertEquals(android.view.View.GONE,v.findViewById(R.id.w_station).getVisibility());
   assertEquals(android.view.View.VISIBLE,v.findViewById(R.id.w_art).getVisibility());
   assertEquals(android.view.View.VISIBLE,v.findViewById(R.id.w_title).getVisibility());
+ }
+ @Test public void wiimRadioArtAppearsAfterMetadataAndIsReplaced(){
+  PlaybackService p=Robolectric.buildService(PlaybackService.class).create().get();
+  String host="192.168.1.9";
+  android.widget.RemoteViews rv=new android.widget.RemoteViews(p.getPackageName(),R.layout.player_widget);
+  android.view.View v=rv.apply(p,new android.widget.FrameLayout(p));
+  android.widget.ImageView picture=v.findViewById(R.id.w_art);
+  for(int size:new int[]{32,48}){
+   String title="Track "+size;
+   p.follow(host,"https",title,"Band",true,null,"Radio Als");
+   assertNull(p.image);
+   PlayerWidget.bindTrack(rv,p.widgetStation(),p.nowText()[0],p.nowText()[1],p.image);
+   rv.reapply(p,v);
+   assertEquals(android.view.View.GONE,picture.getVisibility());
+   p.follow(host,"https",title,"Band",true,Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888),"Radio Als");
+   PlayerWidget.bindTrack(rv,p.widgetStation(),p.nowText()[0],p.nowText()[1],p.image);
+   rv.reapply(p,v);
+   assertEquals(android.view.View.VISIBLE,picture.getVisibility());
+   assertEquals(size,((android.graphics.drawable.BitmapDrawable)picture.getDrawable()).getBitmap().getWidth());
+   assertEquals("Radio Als",((android.widget.TextView)v.findViewById(R.id.w_station)).getText().toString());
+   assertEquals(title,((android.widget.TextView)v.findViewById(R.id.w_title)).getText().toString());
+  }
+  p.onDestroy();
+ }
+ @Test public void radioClearsPreviousCoverWhenSongMetadataEnds(){
+  PlaybackService p=Robolectric.buildService(PlaybackService.class).create().get();
+  p.name="DR P3";p.index=-1;p.song="";
+  p.imageKey="DR P3\nBand — Song";
+  p.image=Bitmap.createBitmap(32,32,Bitmap.Config.ARGB_8888);
+  p.updateRadioArt();
+  assertNull(p.image);
+  p.onDestroy();
  }
 }

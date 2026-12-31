@@ -1,8 +1,8 @@
-# Home Audio Player for Android 1.5
+# Home Audio Player for Android 1.6.2
 
 [All platforms](../README.md) · [Linux Mint edition](../linux/README.md)
 
-**[Download the Android APK](https://github.com/Fupper19/WiiM-Play-Home/releases/download/android-1.5/Home-Audio-Player-Android-1.5.apk)** · [Release notes and SHA-256](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/android-1.5)
+**[Download the Android APK](https://github.com/Fupper19/WiiM-Play-Home/releases/download/android-1.6.2/Home-Audio-Player-Android-1.6.2.apk)** · [Release notes and SHA-256](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/android-1.6.2)
 
 Play radio, local tracks and DLNA libraries on your phone, tablet, WiiM or compatible DLNA and Google Cast receivers. Connect to the same Wi-Fi and select **Output → Find devices**. You can also enter a WiiM's local IPv4 address.
 
@@ -12,7 +12,18 @@ Play radio, local tracks and DLNA libraries on your phone, tablet, WiiM or compa
 - WiiM Mini discovery, WiiM multiroom, equalizer and sleep timer
 - Danish, English and German interfaces with light, dark and automatic themes
 
-Requires Android 8.0 or later. Install 1.5 manually alongside 1.4.1. The new package uses a persistent signing key and has separate settings. If you already tested 1.5, the APK is identical.
+Requires Android 8.0 or later. Install over the official 1.5 release to keep its data. The separate 1.6.x test builds have their own settings and widgets. If you have been testing, add the widget belonging to the official app.
+
+## New in 1.6.2
+
+- The home screen widget displays the station name as text next to the current track’s cover, title and artist when available. It keeps playback controls available even when a station provides no cover.
+- Choose **WiiM** on Home to follow the most recently active room or pin one player. View current artwork and track information, including playback started outside the app when the receiver provides metadata.
+- Faster track changes, lock screen artwork and Android Auto radio browsing with favorites first. Android Auto availability depends on the device and installation source.
+- **Settings → Check for updates** starts a manual check. Automatic checks are enabled by default and run at startup at most once per day following a successful check. Confirm the download and installation when prompted.
+
+### Dansk
+
+Installer 1.6.2 oven i den officielle 1.5. Vælg **Indstillinger → Søg efter opdateringer** for at søge nu. Testudgaverne bruger deres egne indstillinger. Tilføj widgetten **Home Audio Player 1.6.2** fra den officielle app, hvis du brugte en testwidget. Radiokanalens navn vises som tekst ved siden af albumcover, titel og kunstner, når oplysningerne er tilgængelige.
 
 ## New in 1.5
 
@@ -35,7 +46,7 @@ Use a trusted local network. The WiiM controller accepts self-signed certificate
 
 ## Build and release history
 
-Use JDK 17, Android SDK 35 and Gradle 8.9. Run `gradle :app:testDebugUnitTest :app:assembleRelease` in `android/`. The Actions artifact is unsigned. Use the signed APK from the release for installation. The private key stays outside the repository.
+Use JDK 17, Android SDK 35 and Gradle 8.9. Run `gradle :app:testDebugUnitTest :app:assembleRelease` in `android/`. The Android-unsigned artifact is the unsigned release build. The separate debug APK is for testing only. Use the signed APK from the release for installation. The private key stays outside the repository.
 
 Original WiiM Play: Scott Shumate (ShumaTech), copyright © 2024 ShumaTech, https://github.com/shumatech/wiimplay. Further development: HDUUS in collaboration with ChatGPT. GPL-3.0-or-later: https://www.gnu.org/licenses/gpl-3.0.html. This is not an official WiiM/Linkplay product.
 

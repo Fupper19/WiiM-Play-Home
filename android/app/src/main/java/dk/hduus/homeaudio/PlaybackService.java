@@ -57,7 +57,7 @@ public class PlaybackService extends Service {
  }
  TrackInfo startTrack(String host,String scheme,Uri track,String label,Dlna.Entry entry,TrackServer server,boolean live,java.util.function.BooleanSupplier valid)throws Exception{
   String cmd="setPlayerCmd:play:"+(server==null?track.toString():server.url());
-  if(live&&server==null&&Room.privateIp(host)&&tryRadio()){
+  if(live&&server==null&&label!=null&&!label.trim().isEmpty()&&Room.privateIp(host)&&tryRadio()){
    Renderer radioReceiver=Renderer.forRadio(host);
    if(radioReceiver!=null&&valid.getAsBoolean()){
     RadioLink link=null;
@@ -329,6 +329,9 @@ public class PlaybackService extends Service {
       if(link!=null&&!link.connected&&!pausedByUser&&!state.startsWith("pause")){
        if(link.failed||state.equals("error")||misses>=5){fallbackRadio(token,a,scheme);return;}
        watchTrack(token,a,scheme,misses+1,false);return;
+      }
+      if(link!=null&&!started&&(state.equals("error")||misses>=5&&state.startsWith("stop"))){
+       fallbackRadio(token,a,scheme);return;
       }
       if(state.equals("error")){remoteError();return;}
       if(state.equals("pause")||state.equals("paused")){pausedByUser=true;stopped=0;}

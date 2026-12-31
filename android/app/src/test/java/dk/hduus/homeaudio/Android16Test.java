@@ -289,4 +289,41 @@ public class Android16Test {
    }
   }
  }
+
+ @Test public void httpRadioToReceiverWithIcyRequest()throws Exception{
+  java.net.InetAddress ip=java.net.InetAddress.getByName("127.0.0.1");
+  try(java.net.ServerSocket station=new java.net.ServerSocket(0,1,ip);
+      RadioLink radio=new RadioLink(ip,ip,"http://127.0.0.1:"+station.getLocalPort()+"/test","Test","audio/mpeg")){
+   station.setSoTimeout(4000);
+   byte[] input=new byte[RadioLink.INTERVAL*2];
+   new Random(7).nextBytes(input);
+   java.util.concurrent.FutureTask<Boolean> sender=new java.util.concurrent.FutureTask<>(()->{
+    try(java.net.Socket s=station.accept()){
+     s.setSoTimeout(4000);
+     java.io.BufferedReader request=new java.io.BufferedReader(new java.io.InputStreamReader(s.getInputStream()));
+     boolean found=false;
+     for(String l=request.readLine();l!=null&&!l.isEmpty();l=request.readLine())
+      if(l.equalsIgnoreCase("Icy-MetaData: 1"))found=true;
+     java.io.OutputStream out=s.getOutputStream();
+     out.write(("HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nicy-metaint: "+RadioLink.INTERVAL+"\r\nConnection: close\r\n\r\n").getBytes("US-ASCII"));
+     for(int i=0;i<2;i++){
+      out.write(input,i*RadioLink.INTERVAL,RadioLink.INTERVAL);
+      out.write(RadioLink.block("Test "+i,""));
+     }
+     return found;
+    }
+   });
+   new Thread(sender).start();
+   java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL(radio.stream()).openConnection();
+   c.setRequestProperty("Icy-MetaData","1");c.setReadTimeout(6000);
+   try(java.io.InputStream in=c.getInputStream()){
+    assertEquals("Test",c.getHeaderField("icy-name"));
+    assertEquals(RadioLink.INTERVAL,c.getHeaderFieldInt("icy-metaint",0));
+    for(int i=0;i<2;i++)assertEquals("Test "+i,Artwork.icyTitle(in,RadioLink.INTERVAL));
+   }finally{c.disconnect();}
+   assertTrue(sender.get(4,java.util.concurrent.TimeUnit.SECONDS));
+   assertTrue(radio.connected&&radio.icyRequested);
+   assertEquals("Test 1",radio.frame.song);
+  }
+ }
 }

@@ -1,0 +1,71 @@
+name: Publish tested Apple TV 1.6
+on:
+  push:
+    branches: [publish-tvos-1.6]
+    paths: ['.github/workflows/publish-tvos16.yml','tvos-1.6-notes.md']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Promote exact tested IPA without rebuilding
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/tvos16
+          file=Home-Audio-Player-tvOS-1.6-unsigned.ipa
+          hash=2a9160f0b7f7a2c6119ac984ab40b89322b68f4f89c592a3f806712b477fb28d
+          curl -fsSL --retry 4 --retry-all-errors --proto '=https' --proto-redir '=https' 'https://github.com/Fupper19/WiiM-Play-Home/releases/download/tvos-1.6-beta/Home-Audio-Player-tvOS-1.6-beta-unsigned.ipa' -o "/tmp/tvos16/$file"
+          cd /tmp/tvos16
+          echo "$hash  $file" | sha256sum -c -
+          sha256sum "$file" > SHA256SUMS
+          cd "$GITHUB_WORKSPACE"
+          if gh release view tvos-1.6 >/dev/null 2>&1; then
+            echo "Release already exists; verifying instead of overwriting."
+          else
+            gh release create tvos-1.6 "/tmp/tvos16/$file" /tmp/tvos16/SHA256SUMS --target 947579dcc78ddb89a8e8bfc789f15e06054d8467 --title "Home Audio Player – Apple TV 1.6" --notes-file tvos-1.6-notes.md --latest=false
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/tvos-1.6" > /tmp/release.json
+          python3 - <<'PY'
+          import json
+          r=json.load(open('/tmp/release.json'))
+          assert not r['draft'] and not r['prerelease']
+          assert any(a['name']=='Home-Audio-Player-tvOS-1.6-unsigned.ipa' and a['size']==7151195 for a in r['assets'])
+          PY
+          curl -fsSL --retry 4 --retry-all-errors --proto '=https' --proto-redir '=https' 'https://github.com/Fupper19/WiiM-Play-Home/releases/download/tvos-1.6/Home-Audio-Player-tvOS-1.6-unsigned.ipa' -o /tmp/published.ipa
+          echo "$hash  /tmp/published.ipa" | sha256sum -c -
+      - name: Update main platform table and download counter
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/contents/README.md?ref=main" > /tmp/readme.json
+          python3 - <<'PY'
+          import base64,json,re
+          old=json.load(open('/tmp/readme.json'))
+          s=base64.b64decode(old['content']).decode()
+          url='https://github.com/Fupper19/WiiM-Play-Home'
+          if 'releases/tag/tvos-1.6)' in s:
+              print('README already updated')
+          else:
+              s,n=re.subn(r'^\| \[Apple TV\].*$',f'| [Apple TV]({url}/releases/tag/tvos-1.6) | 1.6 | **[Download the unsigned tvOS IPA]({url}/releases/download/tvos-1.6/Home-Audio-Player-tvOS-1.6-unsigned.ipa)** · [Installation (DA/EN)]({url}/releases/tag/tvos-1.6) · [tvOS source code]({url}/tree/tvos-1.6/tvos) |',s,count=1,flags=re.M)
+              assert n==1
+              section=f'''### Apple TV 1.6 · tvOS 17 eller nyere
+
+Testet af HDUUS på Apple TV med tvOS 18.6 via Sideloadly. Samme IPA som den testede 1.6 Beta, uden ny kompilering. [Dansk og engelsk installationsvejledning]({url}/releases/tag/tvos-1.6).
+
+Installer med Sideloadly eller KodiTVBox. **KodiTVBox koster penge.** Kontrollér tvOS-kompatibilitet og understøttelse af egne IPA-filer før køb. IPA-filen er gratis og kræver signering. Ingen automatisk appopdatering.
+
+'''
+              s,n=re.subn(r'^### Apple TV[^\n]*\n.*?(?=^### Google TV)',lambda m:section,s,count=1,flags=re.M|re.S)
+              assert n==1
+              s,n=re.subn(r'^\| Apple TV 1\.5 Beta \(IPA\) \|.*$',f'| Apple TV 1.6 (IPA) | [![Apple TV IPA downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/tvos-1.6/Home-Audio-Player-tvOS-1.6-unsigned.ipa?label=tvOS%20IPA&color=2e9f80)]({url}/releases/tag/tvos-1.6) |',s,count=1,flags=re.M)
+              assert n==1
+          json.dump({'message':'List tested Apple TV 1.6 release and installation guide','content':base64.b64encode(s.encode()).decode(),'sha':old['sha'],'branch':'main'},open('/tmp/update.json','w'))
+          PY
+          gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/README.md" --input /tmp/update.json --jq .commit.sha

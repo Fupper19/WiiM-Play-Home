@@ -5,19 +5,17 @@ Choose the edition for your device.
 | Platform | Version | Download and documentation |
 | --- | --- | --- |
 | [Android](android/) | 1.6.6 | **[Download the Android APK](https://github.com/Fupper19/WiiM-Play-Home/releases/download/android-1.6.6/Home-Audio-Player-Android-1.6.6.apk)** · [Installation](android/README.md) |
-| [Apple TV](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/tvos-1.5-beta) | 1.5 Beta | **[Download the unsigned tvOS IPA](https://github.com/Fupper19/WiiM-Play-Home/releases/download/tvos-1.5-beta/Home-Audio-Player-tvOS-1.5-beta-unsigned.ipa)** · [Installation via KodiTVBox](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/tvos-1.5-beta) · [tvOS source code](https://github.com/Fupper19/WiiM-Play-Home/tree/tvos-1.5-beta/tvos) |
+| [Apple TV](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/tvos-1.6) | 1.6 | **[Download the unsigned tvOS IPA](https://github.com/Fupper19/WiiM-Play-Home/releases/download/tvos-1.6/Home-Audio-Player-tvOS-1.6-unsigned.ipa)** · [Installation (DA/EN)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/tvos-1.6) · [tvOS source code](https://github.com/Fupper19/WiiM-Play-Home/tree/tvos-1.6/tvos) |
 | [Google TV](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/google-tv-1.3.1) | 1.3.1 | **[Download the Google TV APK](https://github.com/Fupper19/WiiM-Play-Home/releases/download/google-tv-1.3.1/Home-Audio-Player-Google-TV-1.3.1.apk)** · [TV source code](https://github.com/Fupper19/WiiM-Play-Home/tree/google-tv-1.3.1/android) |
 | [Linux Mint](linux/) | 0.18.0 | **[Download the Linux DEB](https://github.com/Fupper19/WiiM-Play-Home/releases/download/v0.18.0/wiimplay-home_0.18.0-1_all.deb)** · [Dansk vejledning](linux/README-DANSK.md) · [Changes](linux/CHANGES.md) |
 
 [Nyt i Android 1.6.6](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/android-1.6.6) · [Nyt i Linux 0.18.0](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/v0.18.0) · [Nyt i Google TV 1.3.1](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/google-tv-1.3.1)
 
-### Apple TV 1.5 Beta · tvOS 17 eller nyere
+### Apple TV 1.6 · tvOS 17 eller nyere
 
-Jeg bruger selv **KodiTVBox** til at signere og installere Home Audio Player på mit Apple TV. [Se min fremgangsmåde og kopiér det direkte HTTPS-link](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/tvos-1.5-beta).
+Testet af HDUUS på Apple TV med tvOS 18.6 via Sideloadly. Samme IPA som den testede 1.6 Beta, uden ny kompilering. [Dansk og engelsk installationsvejledning](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/tvos-1.6).
 
-**KodiTVBox koster penge.** Tjenesten kræver et [betalt abonnement pr. enhed](https://www.koditvbox.tv/setup-guide/). Selve IPA-filen er gratis at hente fra GitHub. Tjek, at din opsætning understøtter egne IPA-filer, før du køber et abonnement.
-
-Appen tjekker automatisk for nye versioner. Hver ny IPA skal signeres og installeres.
+Installer med Sideloadly eller KodiTVBox. **KodiTVBox koster penge.** Kontrollér tvOS-kompatibilitet og understøttelse af egne IPA-filer før køb. IPA-filen er gratis og kræver signering. Ingen automatisk appopdatering.
 
 ### Google TV, Android og Linux
 
@@ -31,7 +29,7 @@ Appen tjekker automatisk for nye versioner. Hver ny IPA skal signeres og install
 
 | File / Fil | Downloads |
 | --- | --- |
-| Apple TV 1.5 Beta (IPA) | [![Apple TV IPA downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/tvos-1.5-beta/Home-Audio-Player-tvOS-1.5-beta-unsigned.ipa?label=tvOS%20IPA&color=2e9f80)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/tvos-1.5-beta) |
+| Apple TV 1.6 (IPA) | [![Apple TV IPA downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/tvos-1.6/Home-Audio-Player-tvOS-1.6-unsigned.ipa?label=tvOS%20IPA&color=2e9f80)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/tvos-1.6) |
 | Google TV 1.3.1 (APK) | [![Google TV APK downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/google-tv-1.3.1/Home-Audio-Player-Google-TV-1.3.1.apk?label=TV%20APK&color=2e9f80)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/google-tv-1.3.1) |
 | Google TV 1.2 (APK) | [![Google TV APK downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/google-tv-1.2/Home-Audio-Player-Google-TV-1.2.apk?label=TV%20APK&color=2e9f80)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/google-tv-1.2) |
 | Google TV 1.1 (APK) | [![Google TV APK downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/google-tv-1.1/Home-Audio-Player-Google-TV-1.1.apk?label=TV%20APK&color=2e9f80)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/google-tv-1.1) |

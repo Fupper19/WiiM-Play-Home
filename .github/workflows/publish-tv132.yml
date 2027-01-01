@@ -1,0 +1,73 @@
+name: Publish signed Google TV 1.3.2
+on:
+  push:
+    branches: [publish-google-tv-1.3.2]
+    paths: ['.github/workflows/publish-tv132.yml']
+permissions:
+  contents: write
+  actions: read
+env:
+  APK: Home-Audio-Player-Google-TV-1.3.2.apk
+  SRC: Home-Audio-Player-Google-TV-1.3.2-source.zip
+  SOURCE: 69627fe7f64c8fa855ae8667148e52a6527b0a12
+  TAG: google-tv-1.3.2
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Google-TV-stable-unsigned
+          github-token: ${{ github.token }}
+          run-id: 53176379866
+      - uses: actions/download-artifact@v4
+        with:
+          name: tv-source
+          github-token: ${{ github.token }}
+          run-id: 53176379866
+      - name: Verify the build and attach the locally signed ZIP tail
+        run: |
+          set -euo pipefail
+          echo 'b24e52a3e4514e7abd9ded7e17080da24c4b02b02d0510ecef41d6cf374077ad  app-release-unsigned.apk' | sha256sum -c -
+          head -c 20745592 app-release-unsigned.apk > "$APK"
+          cat signed-tail.bin >> "$APK"
+          echo "9bc9766931bf19d7821ffbf8b539ba7b4a7fd0b6c39f968ffec54c7cfb1c16dc  $APK" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify --print-certs "$APK" | grep -F 'certificate SHA-256 digest: 17bf2c7c37d2aa5ae5e5e616625aeccce55d513b68fab85ff543e8b8512cf82a'
+          "$tools/zipalign" -P 16 -c 4 "$APK"
+          "$tools/aapt" dump badging "$APK" | grep -F "package: name='dk.hduus.homeaudio.tv' versionCode='13002' versionName='1.3.2'"
+      - name: Package complete corresponding sources
+        run: |
+          set -euo pipefail
+          unzip -q Home-Audio-TV-1.3.2-source.zip 'third-party/*.tgz'
+          for lib in ux ff plist ssl; do gzip -t "third-party/$lib.tgz"; done
+          git archive --format=zip --output="$SRC" "$SOURCE" android LICENSE .github/workflows/android.yml
+          zip -q -0 "$SRC" third-party/*.tgz
+          unzip -tq "$SRC"
+          sha256sum "$SRC" >> SHA256SUMS
+      - name: Publish stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$SOURCE"
+          gh release create "$TAG" "$APK" SHA256SUMS "$SRC" --target "$SOURCE" --title 'Home Audio Player – Google TV 1.3.2' --notes-file notes-tv.md --latest=false
+      - name: Check public downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '{tag_name,draft,prerelease,target_commitish,assets:[.assets[].name]}'
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name == "google-tv-1.3.2" and .draft == false and .prerelease == false) | .assets[].browser_download_url' | grep -Fx "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$APK"
+          mkdir verify
+          cd verify
+          for file in "$APK" SHA256SUMS "$SRC"; do
+            curl --retry 5 --retry-all-errors --retry-delay 4 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$file" -o "$file"
+          done
+          cmp SHA256SUMS ../SHA256SUMS
+          sha256sum -c SHA256SUMS

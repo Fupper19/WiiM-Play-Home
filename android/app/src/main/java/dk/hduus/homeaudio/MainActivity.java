@@ -40,7 +40,7 @@ public class MainActivity extends Activity {
  void ui(Runnable r){runOnUiThread(()->{if(!disposed)r.run();});}
  void active(boolean yes){playing=yes;if(wave!=null)wave.invalidate();if(mini!=null)mini.setText((yes?"▶  ":"Ⅱ  ")+title.getText());}
  final RadioDirectory directory=new RadioDirectory(this);
- int logoFor(String name){switch(name){case "DR P1":return R.drawable.dr_p1;
+ static int logoFor(String name){switch(name){case "DR P1":return R.drawable.dr_p1;
 case "DR P2":return R.drawable.dr_p2;
 case "DR P3":return R.drawable.dr_p3;
 case "DR P4 Syd":return R.drawable.dr_p4;
@@ -108,7 +108,7 @@ default:return 0;}}
  android.graphics.drawable.Drawable art=artImage.getDrawable();
  accent(art instanceof android.graphics.drawable.BitmapDrawable?((android.graphics.drawable.BitmapDrawable)art).getBitmap():null);
  }if(mini!=null)mini.setText((playing?"▶  ":"Ⅱ  ")+title.getText());}
- void about(){new AlertDialog.Builder(this).setTitle("Home Audio Player 1.6.5").setMessage("unofficial controller for wiim devices\n\n"+tr("Udviklet af HDUUS i samarbejde med ChatGPT","Developed by HDUUS with ChatGPT","Entwickelt von HDUUS mit ChatGPT")+"\nGPL v3+").setPositiveButton("OK",null).show();}
+ void about(){new AlertDialog.Builder(this).setTitle("Home Audio Player 1.6.6").setMessage("unofficial controller for wiim devices\n\n"+tr("Udviklet af HDUUS i samarbejde med ChatGPT","Developed by HDUUS with ChatGPT","Entwickelt von HDUUS mit ChatGPT")+"\nGPL v3+").setPositiveButton("OK",null).show();}
  @Override public void onCreate(Bundle b){super.onCreate(b);
   audio=(AudioManager)getSystemService(AUDIO_SERVICE);setVolumeControlStream(AudioManager.STREAM_MUSIC);
   prefs=getSharedPreferences("audio_settings",MODE_PRIVATE);appearance();country=tr("Alle lande","All countries","Alle Länder");favorites.addAll(prefs.getStringSet("favorites",Collections.emptySet()));repeat=prefs.getBoolean("repeat",false);shuffle=prefs.getBoolean("shuffle",false);recentStation=prefs.getString("recent","");
@@ -211,7 +211,7 @@ default:return 0;}}
  }
  final MobileUpdates updates=new MobileUpdates(this);
  void checkUpdates(boolean manual){
-  if(getPackageName().endsWith(".test165")){if(manual)notice(tr("Separat testudgave. Brug GitHub til opdatering.","Test edition. Update via GitHub.","Testversion. Aktualisierung über GitHub."));return;}
+  if(getPackageName().endsWith(".test166")){if(manual)notice(tr("Separat testudgave. Brug GitHub til opdatering.","Test edition. Update via GitHub.","Testversion. Aktualisierung über GitHub."));return;}
   updates.check(manual);
  }
  final ExecutorService background=Executors.newFixedThreadPool(3);
@@ -1137,6 +1137,10 @@ default:return 0;}}
  body.addView(visuals());
  body.addView(text(tr("VU · LIVE følger appens lyd. DEMO er en animation, også ved netværksafspilning.","LIVE uses app audio. DEMO is animated, including remote playback.","LIVE nutzt App-Ton. DEMO ist animiert, auch bei Netzwerkgeräten."),14,muted));
  body.addView(button("Radio Browser · "+tr("Automatiske logoer","Automatic logos","Automatische Logos")+(prefs.getBoolean("logos",true)?"  ✓":"  ×"),()->{prefs.edit().putBoolean("logos",!prefs.getBoolean("logos",true)).apply();settings();}));
+ body.addView(button(tr("Cast · Opdatér ved sangskift","Cast · Refresh on song change","Cast · Bei Titelwechsel aktualisieren")+(prefs.getBoolean("castReload",false)?"  ✓":"  ×"),()->{
+  prefs.edit().putBoolean("castReload",!prefs.getBoolean("castReload",false)).apply();settings();
+ }));
+ body.addView(text(tr("Test til Nest Hub og Google Home. Ved sangskift genstarter radiostreamen kort. Slå fra for uafbrudt lyd og oplysninger ved start.","Test for Nest Hub and Google Home. Song changes briefly restart the radio stream. Turn off for uninterrupted audio and details at start.","Test für Nest Hub und Google Home. Bei Titelwechsel startet der Stream kurz neu. Aus für unterbrechungsfreien Ton und Infos beim Start."),13,muted));
  body.addView(button(tr("Cover til WiiM Home","Artwork for WiiM Home","Cover für WiiM Home")+(prefs.getBoolean("wiimRadio164",true)?"  ✓":"  ×"),()->{
   prefs.edit().putBoolean("wiimRadio164",!prefs.getBoolean("wiimRadio164",true)).apply();settings();
  }));

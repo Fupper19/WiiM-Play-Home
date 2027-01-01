@@ -3,9 +3,9 @@
 set -euo pipefail
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
 test "$GITHUB_ACTIONS" = true
-pkg=dk.hduus.homeaudio.mobile.test165
+pkg=dk.hduus.homeaudio.mobile.test166
 component="$pkg/dk.hduus.homeaudio.MainActivity"
-apk=Home-Audio-Player-Android-1.6.5-test.apk
+apk=Home-Audio-Player-Android-1.6.6-test.apk
 test -s "$apk"
 image='system-images;android-33;google_apis;x86_64'
 test -c /dev/kvm

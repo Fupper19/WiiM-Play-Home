@@ -71,6 +71,12 @@ public class PlaybackService extends Service {
    }
   }
   Renderer receiver=Renderer.receiver(host);
+  if(live&&receiver instanceof CastOutput&&label!=null&&!label.trim().isEmpty()){
+   TrackInfo info=CastRadio.read(this,label,track.toString(),null);
+   if(!valid.getAsBoolean())throw new java.io.IOException();
+   if(MainActivity.accepted(receiver.command(cmd,info)))return info;
+   if(!valid.getAsBoolean())throw new java.io.IOException();
+  }
   if(receiver!=null&&!live){
    TrackInfo info=null;
    try{info=TrackInfo.create(this,host,track,entry,label);}catch(Exception ignored){}
@@ -314,6 +320,31 @@ public class PlaybackService extends Service {
   android.widget.Toast.makeText(this,status,android.widget.Toast.LENGTH_LONG).show();
   finish();
  }
+ long nextCastCheck;
+ boolean checkingCast;
+ boolean castRefreshEnabled(){
+  SharedPreferences p=getSharedPreferences("audio_settings",0);
+  return p.getBoolean("castReload",false)&&p.getBoolean("onlineArt",true);
+ }
+ void refreshCast(int token,String host){
+  TrackInfo old=currentInfo;
+  if(old==null||old.castSong==null||source==null||checkingCast||!castRefreshEnabled()
+     ||SystemClock.elapsedRealtime()<nextCastCheck)return;
+  String link=source.toString();
+  checkingCast=true;nextCastCheck=SystemClock.elapsedRealtime()+20000;
+  imageWorker.execute(()->{
+   try{
+    TrackInfo next=CastRadio.read(this,old.album,link,old);
+    if(next==old)return;
+    Renderer receiver=Renderer.receiver(host);
+    if(!(receiver instanceof CastOutput))return;
+    boolean ok=((CastOutput)receiver).refreshRadio(link,next,()->token==generation&&currentInfo==old
+        &&!transferring&&!pausedByUser&&playing&&!destroyed&&castRefreshEnabled());
+    if(ok)main.post(()->{if(generation==token&&currentInfo==old)replaceInfo(next);});
+   }catch(Exception ignored){}
+   finally{main.post(()->checkingCast=false);}
+  });
+ }
  void watchTrack(int token,String a,String scheme,int misses,boolean started){
   main.postDelayed(()->{
    if(token!=generation)return;
@@ -353,6 +384,7 @@ public class PlaybackService extends Service {
       if(active!=playing||!ready){
        ready=true;playing=active;status=playing?(Renderer.other(a)?Renderer.label(a):"WiiM · "+a):state.equals("pause")?"Pause":status;publish();
       }
+      if(active&&index<0&&a.startsWith("cast:"))refreshCast(token,a);
       if(!started&&!active&&misses>=12){remoteError();return;}
       watchTrack(token,a,scheme,active||started?0:misses+1,started||active);
      });

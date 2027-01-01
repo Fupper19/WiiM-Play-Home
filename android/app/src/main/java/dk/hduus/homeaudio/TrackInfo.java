@@ -10,6 +10,7 @@ import java.util.concurrent.*;
 final class TrackInfo implements Closeable {
  final String title,artist,album;
  String cover;
+ String castSong=null,castLogo="";
  RadioLink radio;
  TrackInfo(RadioLink link){
   radio=link;

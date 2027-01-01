@@ -106,9 +106,17 @@ public class CastOutput extends Renderer {
   if(!track.artist.isEmpty())m.putString(MediaMetadata.KEY_ARTIST,track.artist);
   if(!track.album.isEmpty())m.putString(MediaMetadata.KEY_ALBUM_TITLE,track.album);
   if(!track.cover.isEmpty())m.addImage(new com.google.android.gms.common.images.WebImage(android.net.Uri.parse(track.cover)));
+  if(!track.castLogo.isEmpty()&&!track.castLogo.equals(track.cover))
+   m.addImage(new com.google.android.gms.common.images.WebImage(android.net.Uri.parse(track.castLogo)));
   return m;
  }
  @Override String command(String cmd,TrackInfo track)throws Exception{
+  return sendCommand(cmd,track,null);
+ }
+ boolean refreshRadio(String link,TrackInfo next,java.util.function.BooleanSupplier valid)throws Exception{
+  return "OK".equals(sendCommand("setPlayerCmd:play:"+link,next,valid));
+ }
+ private String sendCommand(String cmd,TrackInfo track,java.util.function.BooleanSupplier refresh)throws Exception{
   CompletableFuture<String> result=new CompletableFuture<>();
   new Handler(Looper.getMainLooper()).post(()->{
    try{
@@ -125,7 +133,13 @@ public class CastOutput extends Renderer {
     com.google.android.gms.common.api.PendingResult<RemoteMediaClient.MediaChannelResult> reply;
     if(action.startsWith("play:")){
      String link=action.substring(5);
-     MediaInfo.Builder builder=new MediaInfo.Builder(link).setContentType(mime(link)).setStreamType(live?MediaInfo.STREAM_TYPE_LIVE:MediaInfo.STREAM_TYPE_BUFFERED);
+     if(refresh!=null){
+      MediaInfo now=m.getMediaInfo();
+      if(!refresh.getAsBoolean()||!m.isPlaying()||now==null||!link.equals(now.getContentId())){
+       result.complete("SKIPPED");return;
+      }
+     }
+     MediaInfo.Builder builder=new MediaInfo.Builder(link).setContentType(mime(link)).setStreamType((live||(track!=null&&track.castSong!=null))?MediaInfo.STREAM_TYPE_LIVE:MediaInfo.STREAM_TYPE_BUFFERED);
      if(track!=null)builder.setMetadata(metadata(track));
      MediaInfo info=builder.build();
      reply=m.load(new MediaLoadRequestData.Builder().setMediaInfo(info).setAutoplay(true).build());

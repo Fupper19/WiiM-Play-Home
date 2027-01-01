@@ -1,7 +1,7 @@
-name: Google TV 1.3.2-test AirPlay
+name: Google TV 1.3.2 AirPlay
 on:
   push:
-    branches: [google-tv-1.3.2-airplay-test]
+    branches: [google-tv-1.3.2-release]
   workflow_dispatch:
 permissions:
   contents: read
@@ -95,8 +95,8 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -E '^package:|leanback'
       - uses: actions/upload-artifact@v4
         with:
-          name: Home-Audio-TV-1.3.2-test
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: Google-TV-stable-unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
       - uses: actions/download-artifact@v4
         with:
@@ -104,11 +104,11 @@ jobs:
           path: third-party
       - name: Provide corresponding sources
         run: |
-          git archive --format=zip --output=Home-Audio-TV-1.3.2-test-source.zip HEAD android LICENSE .github/workflows/android.yml
-          zip -q -0 Home-Audio-TV-1.3.2-test-source.zip third-party/*.tgz
+          git archive --format=zip --output=Home-Audio-TV-1.3.2-source.zip HEAD android LICENSE .github/workflows/android.yml
+          zip -q -0 Home-Audio-TV-1.3.2-source.zip third-party/*.tgz
       - uses: actions/upload-artifact@v4
         with:
           name: tv-source
-          path: Home-Audio-TV-1.3.2-test-source.zip
+          path: Home-Audio-TV-1.3.2-source.zip
           retention-days: 7
           compression-level: 0

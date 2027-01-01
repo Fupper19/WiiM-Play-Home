@@ -2,6 +2,10 @@
 import Foundation
 enum TVStrings {
     private static let table: [String:[String]] = [
+        "Vælg rum": ["Choose room","Raum wählen"],
+        "Venter på musik": ["Waiting for music","Warte auf Musik"],
+        "Visningen ændrer ikke lydudgang eller afspilning.": ["This display does not change output or playback.","Diese Ansicht ändert weder Ausgabe noch Wiedergabe."],
+        "Manuel opdatering. IPA-filer installeres med Sideloadly eller KodiTVBox.": ["Manual updates. Install IPA files with Sideloadly or KodiTVBox.","Manuelle Updates. IPA-Dateien mit Sideloadly oder KodiTVBox installieren."],
         "Senest spillet": ["Recently played","Zuletzt gespielt"],
         "Søjler": ["Bars","Balken"],
         "Spejl": ["Mirror","Spiegel"],

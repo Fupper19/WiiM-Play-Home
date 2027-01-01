@@ -52,11 +52,11 @@ jobs:
           mkdir -p dist/Payload
           cp -R build/Build/Products/Release-appletvos/HomeAudioPlayerTV.app dist/Payload/
           cd dist
-          zip -qr Home-Audio-Player-tvOS-1.5-beta-unsigned.ipa Payload
-          shasum -a 256 Home-Audio-Player-tvOS-1.5-beta-unsigned.ipa > SHA256SUMS
+          zip -qr Home-Audio-Player-tvOS-1.5.1-beta-unsigned.ipa Payload
+          shasum -a 256 Home-Audio-Player-tvOS-1.5.1-beta-unsigned.ipa > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: Home-Audio-Player-tvOS-1.5-beta-unsigned
+          name: Home-Audio-Player-tvOS-1.5.1-beta-unsigned
           path: |
             tvos/dist/*.ipa
             tvos/dist/SHA256SUMS

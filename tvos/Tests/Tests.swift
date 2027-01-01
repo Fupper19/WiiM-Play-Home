@@ -17,3 +17,13 @@ assert(latest([fixture("tvos-1.6-beta2",true),fixture("tvos-1.6")]) == "tvos-1.6
 assert(RadioArt.key("P6 BEAT") == "p6beat")
 assert(latest([fixture("tvos-1.6-beta",true,"Home-Audio-Player-tvOS-1.6-beta-unsigned.ipa")]) == "tvos-1.6-beta")
 print("Nine update and metadata checks passed")
+
+let rawMeta = ["MetaData":[" TITLE ":"Song","ARTIST":"Artist","picurl":"/cover.jpg"]] as [String:Any]
+let meta = RadioArt.metadata(rawMeta)
+assert(RadioArt.value(meta,["title"]) == "Song")
+assert(RadioArt.cover(meta,host:"192.168.1.5")?.absoluteString == "http://192.168.1.5/cover.jpg")
+assert(RadioArt.cover(["coverUrl":"http://example.com/a.jpg"],host:"192.168.1.5")?.scheme == "https")
+assert(RadioArt.cover(["picurl":"file:///etc/passwd"],host:"192.168.1.5") == nil)
+assert(RadioArt.pair("NOVA","NOVA | Artist – Song","").0 == "Song")
+assert(RadioArt.pair("NOVA","NOVA | Artist – Song","").1 == "Artist")
+print("Additional artwork and metadata checks passed")

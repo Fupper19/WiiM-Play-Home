@@ -740,6 +740,9 @@ private struct Station: Identifiable {
     private var radioTask: Task<Void,Never>?
     private var searchTask: Task<Void,Never>?
     private var songID = ""
+    private var artRetry = Date.distantPast
+    private var onlineCover = false
+    private var pendingArt: URL?
     private var drExpiry = Date.distantPast
     private var sequence: [MusicTrack] = []
     private var sequenceIndex: Int?
@@ -756,17 +759,24 @@ private struct Station: Identifiable {
         if let av = av { return av.rate > 0 && av.currentItem?.status != .failed }
         return lastRemoteState == "play" || lastRemoteState == "playing" || mirror?.rate == 1
     }
-    private func searchArt(_ performer:String,_ song:String) {
-        let key = performer+"|"+song
-        guard key != songID else { return }
-        songID = key; searchTask?.cancel()
-        if current != nil { artTask?.cancel(); lastArtURL = ""; cover = nil }
+    private func searchArt(_ performer:String,_ song:String, fallback:URL? = nil) {
+        let key = RadioArt.key(performer)+"|"+RadioArt.key(song)
+        let changed = key != songID
+        if changed {
+            songID = key; searchTask?.cancel(); artTask?.cancel()
+            artRetry = .distantPast; onlineCover = false; pendingArt = nil
+            if current != nil || remoteOutput { lastArtURL = ""; cover = nil }
+        }
+        if let url = fallback { pendingArt = url; if cover == nil && !onlineCover { updateArtwork(url) } }
         guard !performer.isEmpty,!song.isEmpty, UserDefaults.standard.object(forKey:"tv.lookup") as? Bool ?? true else { return }
+        guard changed || (!onlineCover && Date().timeIntervalSince(artRetry)>60) else { return }
+        artRetry = Date(); searchTask?.cancel()
         searchTask = Task {
             try? await Task.sleep(nanoseconds:500_000_000)
-            guard !Task.isCancelled,cover == nil,let url = await RadioArt.search(performer,song),
-                  !Task.isCancelled,songID == key, cover == nil else { return }
-            updateArtwork(url)
+            guard !Task.isCancelled,let url = await RadioArt.search(performer,song),
+                  !Task.isCancelled,songID == key,let image = await Self.readCover(url),!Task.isCancelled,songID == key else { return }
+            // Radio track artwork must win over a station image from WiiM.
+            artTask?.cancel(); lastArtURL = url.absoluteString; cover = image; onlineCover = true
         }
     }
     private func startDR(_ station:Station) {
@@ -816,12 +826,11 @@ private struct Station: Identifiable {
         guard let station = current, Date() > drExpiry else { return }
         let t = rawTitle.trimmingCharacters(in:.whitespacesAndNewlines)
         let a = rawArtist.trimmingCharacters(in:.whitespacesAndNewlines)
-        if !t.isEmpty,t.caseInsensitiveCompare(station.name) != .orderedSame {
-            if a.isEmpty,let split = t.range(of:" - ") {
-                let left = String(t[..<split.lowerBound]), right = String(t[split.upperBound...])
-                radioArtist = station.name.hasPrefix("DR ") ? right : left
-                radioSong = station.name.hasPrefix("DR ") ? left : right
-            } else { if t != radioSong || !a.isEmpty { radioArtist = a }; radioSong = t }
+        if !t.isEmpty,RadioArt.key(t) != RadioArt.key(station.name) {
+            let pair = RadioArt.pair(station.name,t,a)
+            if !pair.0.isEmpty { radioSong = pair.0 }
+            if !pair.1.isEmpty { radioArtist = pair.1 }
+            else if t != radioSong { radioArtist = "" }
         } else if !a.isEmpty { radioArtist = a }
         searchArt(radioArtist,radioSong)
     }
@@ -947,7 +956,7 @@ private struct Station: Identifiable {
     func clearQueue() { queueIndex = nil; queue = []; saveMusic() }
     private func resetCover() { artTask?.cancel(); artTask = nil; cover = nil; lastArtURL = ""; lastMeta = .distantPast; elapsed = 0; total = 0 }
     private func clearTrack() {
-        changing = UUID(); searchTask?.cancel(); radioTask?.cancel(); songID = ""; drExpiry = .distantPast
+        changing = UUID(); searchTask?.cancel(); radioTask?.cancel(); songID = ""; artRetry = .distantPast; onlineCover = false; pendingArt = nil; drExpiry = .distantPast
         sequence = []; sequenceIndex = nil
         stopAnalysis(); if let url = temporaryMusic { av?.pause(); av = nil; try? FileManager.default.removeItem(at:url); temporaryMusic = nil }
         if let observer = endObserver { NotificationCenter.default.removeObserver(observer); endObserver = nil }
@@ -1017,16 +1026,26 @@ private struct Station: Identifiable {
         if connected { remote("setPlayerCmd:seek:\(Int(target))") }
         else { av?.seek(to:CMTime(seconds:target,preferredTimescale:600)) }
     }
+    private static func readCover(_ url:URL) async -> UIImage? {
+        var req = URLRequest(url:url); req.timeoutInterval = 10
+        req.setValue("HomeAudioPlayer-tvOS/1.5.1",forHTTPHeaderField:"User-Agent")
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForResource = 12
+        let session = URLSession(configuration:config)
+        defer { session.finishTasksAndInvalidate() }
+        guard let (data,response) = try? await session.data(for:req),
+              let http = response as? HTTPURLResponse,(200..<300).contains(http.statusCode), data.count < 8_000_000 else { return nil }
+        return UIImage(data:data)
+    }
     private func updateArtwork(_ url:URL) {
-        guard url.absoluteString != lastArtURL else { return }
+        guard !onlineCover,url.absoluteString != lastArtURL else { return }
         lastArtURL = url.absoluteString; artTask?.cancel()
         let token = lastArtURL
         artTask = Task {
-            var req = URLRequest(url:url); req.timeoutInterval = 8
-            guard let (data,response) = try? await URLSession.shared.data(for:req),
-                  let http = response as? HTTPURLResponse,(200..<300).contains(http.statusCode), data.count < 5_000_000,
-                  !Task.isCancelled,lastArtURL == token else { return }
-            if let img = UIImage(data:data) { cover = img }
+            let image = await Self.readCover(url)
+            guard !Task.isCancelled,lastArtURL == token,!onlineCover else { return }
+            if let image = image { cover = image }
+            else { lastArtURL = "" }
         }
     }
     func loadGraphicEQ() {
@@ -1546,9 +1565,15 @@ private struct Station: Identifiable {
             let j = json(reply)
             mutedAudio = str(j,"mute") == "1"
             if let v = Int(str(j,"vol")) { volume = max(0,min(100,v)) }
-            let performer = decodeTitle(str(j,"Artist").isEmpty ? str(j,"artist") : str(j,"Artist"))
-            let t = decodeTitle(str(j,"Title").isEmpty ? str(j,"title") : str(j,"Title"))
-            if current != nil { updateRadio(t,performer) } else { if !performer.isEmpty { artist = performer }; if !t.isEmpty { title = t } }
+            let performer = decodeTitle(RadioArt.value(j,["artist"]))
+            let t = decodeTitle(RadioArt.value(j,["title"]))
+            let statusCover = RadioArt.cover(j,host:e.ip)
+            if current != nil { updateRadio(t,performer); searchArt(radioArtist,radioSong,fallback:statusCover) }
+            else {
+                let pair = RadioArt.pair("",t,performer)
+                if !pair.0.isEmpty { title = pair.0 }; if !pair.1.isEmpty { artist = pair.1 }
+                if !pair.0.isEmpty { searchArt(pair.1,pair.0,fallback:statusCover) }
+            }
             let state = str(j,"status")
             let previousElapsed = elapsed, previousTotal = total
             elapsed = max(0,(Double(str(j,"curpos")) ?? 0)/1000)
@@ -1563,11 +1588,14 @@ private struct Station: Identifiable {
             if Date().timeIntervalSince(lastMeta) > 5 {
                 lastMeta = Date()
                 if let raw = try? await command(e,"getMetaInfo"), endpoint == e, !busy, marker == changing {
-                    let outer = json(raw), meta = outer["metaData"] as? [String:Any] ?? outer
-                    let name = decodeTitle(str(meta,"title").isEmpty ? str(meta,"Title") : str(meta,"title")), performer = decodeTitle(str(meta,"artist").isEmpty ? str(meta,"Artist") : str(meta,"artist"))
-                    if current != nil { updateRadio(name,performer) } else { if !name.isEmpty { title = name }; if !performer.isEmpty { artist = performer } }
-                    for key in ["albumArtURI","albumArtUrl","albumArtURL","artwork","cover","art_url","albumArt"] {
-                        if let url = mediaURL(str(meta,key)), url.scheme == "https" || url.host == e.ip { if current == nil || cover == nil { updateArtwork(url) }; break }
+                    let meta = RadioArt.metadata(json(raw))
+                    let name = decodeTitle(RadioArt.value(meta,["title"])), performer = decodeTitle(RadioArt.value(meta,["artist"]))
+                    let artwork = RadioArt.cover(meta,host:e.ip) ?? statusCover
+                    if current != nil { updateRadio(name,performer); searchArt(radioArtist,radioSong,fallback:artwork) }
+                    else {
+                        let pair = RadioArt.pair("",name,performer)
+                        if !pair.0.isEmpty { title = pair.0 }; if !pair.1.isEmpty { artist = pair.1 }
+                        searchArt(artist,title,fallback:artwork)
                     }
                 }
             }
@@ -1619,6 +1647,124 @@ private enum Page: String, CaseIterable {
         case .sound: return "speaker.wave.2"
         case .rooms: return "speaker.2"
         case .settings: return "gearshape"
+        }
+    }
+}
+private struct RoomNowPlaying: Identifiable {
+    let id:String
+    let name:String
+    let title:String
+    let artist:String
+    let station:String
+    let artwork:URL?
+    let playing:Bool
+    let members:[String]
+    var started:Date = .distantPast
+}
+private func roomNow(_ d:DiscoveredDevice,pairing:Bool) async -> RoomNowPlaying? {
+    guard localIP(d.ip) else { return nil }
+    for e in [Endpoint(ip:d.ip,scheme:"https",port:nil),Endpoint(ip:d.ip,scheme:"http",port:nil),Endpoint(ip:d.ip,scheme:"https",port:4443)] {
+        guard let raw = try? await command(e,"getPlayerStatus",pairing:pairing) else { continue }
+        let j = json(raw)
+        let state = RadioArt.value(j,["status"]).lowercased()
+        guard ["play","playing","pause","stop","paused","idle","loading"].contains(state) else { continue }
+        let playing = state == "play" || state == "playing"
+        let m = RadioArt.metadata(json((try? await command(e,"getMetaInfo")) ?? ""))
+        let station = decodeTitle(RadioArt.value(m,["station","radioName","stationName"]).isEmpty ? RadioArt.value(j,["station","radioName","stationName"]) : RadioArt.value(m,["station","radioName","stationName"]))
+        let rawTitle = RadioArt.value(m,["title"]), rawArtist = RadioArt.value(m,["artist"])
+        let pair = RadioArt.pair(station,decodeTitle(rawTitle.isEmpty ? RadioArt.value(j,["title"]) : rawTitle),decodeTitle(rawArtist.isEmpty ? RadioArt.value(j,["artist"]) : rawArtist))
+        let list = json((try? await command(e,"multiroom:getSlaveList")) ?? "")["slave_list"] as? [[String:Any]] ?? []
+        let members = list.map{str($0,"ip")}.filter{localIP($0) && $0 != d.ip}
+        return RoomNowPlaying(id:d.ip,name:d.name.isEmpty ? d.ip : d.name,title:pair.0,artist:pair.1,station:station,artwork:RadioArt.cover(m,host:d.ip) ?? RadioArt.cover(j,host:d.ip),playing:playing,members:members)
+    }
+    return nil
+}
+private struct WiiMNowView: View {
+    @ObservedObject var player:Player
+    let language:String
+    @Environment(\.dismiss) private var dismiss
+    @State private var pin = ""
+    @State private var records:[RoomNowPlaying] = []
+    @State private var image:UIImage?
+    @State private var artworkKey = ""
+    @State private var showRooms = false
+    @State private var refreshID = 0
+    @State private var artRefresh = Date.distantPast
+    private func tr(_ s:String)->String { TVStrings.translate(s,language) }
+    private var selected:RoomNowPlaying? {
+        let active = records.filter{$0.playing}
+        let members = Set(active.flatMap(\.members))
+        if !pin.isEmpty {
+            return active.first{$0.members.contains(pin)} ?? records.first{$0.id == pin}
+        }
+        return active.filter{!members.contains($0.id)}.sorted{$0.started > $1.started}.first
+    }
+    private var imageTaskKey:String {
+        guard let r = selected,r.playing else { return "idle" }
+        return r.id+"|"+r.title+"|"+r.artist+"|"+(r.artwork?.absoluteString ?? "")
+    }
+    var body: some View {
+        VStack(spacing:32) {
+            HStack {
+                Button(tr("Luk")) { dismiss() }
+                Spacer()
+                Button(tr("Vælg rum")+" · "+(pin.isEmpty ? tr("Automatisk") : (player.candidates.first{$0.ip == pin}?.name ?? pin))) { showRooms = true }
+                Button(tr("Find WiiM")) { player.scan() }
+            }
+            HStack(spacing:50) {
+                StationArt(station:player.allStations.first{RadioArt.key($0.name) == RadioArt.key(selected?.station ?? "")},size:560,cover:artworkKey == imageTaskKey ? image : nil)
+                VStack(alignment:.leading,spacing:22) {
+                    Text(selected?.name ?? "WiiM").font(.title2).foregroundStyle(accent)
+                    if let r = selected,r.playing {
+                        Text(r.title.isEmpty ? (r.station.isEmpty ? tr("Afspiller") : r.station) : r.title).font(.largeTitle.bold()).lineLimit(3)
+                        Text(r.artist).font(.title2).lineLimit(2)
+                        Text(r.station).foregroundStyle(muted)
+                        if !r.members.isEmpty { Text(r.members.map{ip in player.candidates.first{$0.ip == ip}?.name ?? ip}.joined(separator:" + ")).font(.caption) }
+                    } else { Text(tr("Venter på musik")).font(.title2) }
+                    Text("\(records.count) WiiM").font(.caption).foregroundStyle(muted)
+                    Text(tr("Visningen ændrer ikke lydudgang eller afspilning.")).font(.caption).foregroundStyle(muted)
+                }.frame(maxWidth:.infinity,alignment:.leading)
+            }
+        }.padding(55).frame(maxWidth:.infinity,maxHeight:.infinity).background(appBackground.ignoresSafeArea())
+        .confirmationDialog(tr("Vælg rum"),isPresented:$showRooms,titleVisibility:.visible) {
+            Button(tr("Automatisk")) { pin = ""; refreshID += 1 }
+            ForEach(player.candidates) { d in Button(d.name.isEmpty ? d.ip : d.name) { pin = d.ip; refreshID += 1 } }
+            Button(tr("Luk"),role:.cancel) {}
+        }
+        .onExitCommand { dismiss() }
+        .task(id:refreshID) {
+            while !Task.isCancelled {
+                let candidates = Array(player.candidates.prefix(24))
+                let chosen = pin
+                var fresh:[RoomNowPlaying] = []
+                for start in stride(from:0,to:candidates.count,by:4) {
+                    if Task.isCancelled { return }
+                    let batch = Array(candidates[start..<min(start+4,candidates.count)])
+                    await withTaskGroup(of:RoomNowPlaying?.self) { group in
+                        for d in batch { group.addTask { await roomNow(d,pairing:!chosen.isEmpty && d.ip == chosen) } }
+                        for await item in group { if let item = item { fresh.append(item) } }
+                    }
+                }
+                if Task.isCancelled { return }
+                records = fresh.map { r in
+                    var v = r
+                    if v.playing { v.started = records.first{$0.id == r.id && $0.playing}?.started ?? Date() }
+                    return v
+                }
+                if artworkKey != imageTaskKey || (image == nil && Date().timeIntervalSince(artRefresh)>60) {
+                    let key = imageTaskKey; artworkKey = key; image = nil; artRefresh = Date()
+                    if let r = selected,r.playing,UserDefaults.standard.object(forKey:"tv.lookup") as? Bool ?? true {
+                        let online = await RadioArt.search(r.artist,r.title)
+                        for url in [online,r.artwork].compactMap({$0}) {
+                            var req = URLRequest(url:url); req.timeoutInterval = 8
+                            if let (data,response) = try? await URLSession.shared.data(for:req),
+                               (response as? HTTPURLResponse)?.statusCode == 200,data.count < 8_000_000,
+                               let art = UIImage(data:data),!Task.isCancelled,imageTaskKey == key { image = art; break }
+                        }
+                    }
+                }
+                try? await Task.sleep(nanoseconds:4_000_000_000)
+            }
         }
     }
 }
@@ -1708,6 +1854,7 @@ private struct HomeView: View {
             Spacer()
             if page == .home {
                 Button { enter(.sound) } label: { Label("EQ",systemImage:"slider.horizontal.3") }.focused($remoteFocus,equals:.tools)
+                Button { showWiiMNow = true } label: { Label("WiiM",systemImage:"hifispeaker.2") }
                 airButton
                 styleButton
             }
@@ -1727,12 +1874,12 @@ private struct HomeView: View {
     @State private var customName = ""
     @State private var customURL = ""
     @State private var showFull = false
+    @State private var showWiiMNow = false
     @StateObject private var updates = TVUpdates()
     @State private var showUpdate = false
     @State private var airInfo = false
     @State private var showStyles = false
     @Environment(\.scenePhase) private var phase
-    @AppStorage("autoUpdateTV") private var autoCheck = true
     @AppStorage("tv.lookup") private var lookup = true
     @AppStorage("tv.recent") private var recentName = ""
     @AppStorage("tv.scopeStyle") private var style = 4
@@ -1780,7 +1927,7 @@ private struct HomeView: View {
             HStack {
                 Text("Videreudviklet af HDUUS i samarbejde med ChatGPT").foregroundStyle(muted)
                 Spacer()
-                Text("tvOS 1.5 Beta").foregroundStyle(muted)
+                Text("tvOS 1.5.1 Beta").foregroundStyle(muted)
             }.font(.caption2)
         }.padding(.horizontal,18).padding(.vertical,10)
         .background(appBackground.ignoresSafeArea())
@@ -1789,16 +1936,10 @@ private struct HomeView: View {
         .onPlayPauseCommand { player.toggle() }
         .onChange(of:player.currentStation?.name) { _,station in if let station { recentName = station } }
         .fullScreenCover(isPresented:$airInfo) { airHelp }
+        .fullScreenCover(isPresented:$showWiiMNow) { WiiMNowView(player:player,language:language) }
         .fullScreenCover(isPresented:$showUpdate) { if let r = updates.release { UpdateCard(release:r,language:language) } }
         .onChange(of:phase) { _,state in
             if state == .background { player.stopOwnedPlayback() }
-        }
-        .task(id:phase) {
-            guard phase == .active else { return }
-            while !Task.isCancelled {
-                if autoCheck { await updates.check() }
-                try? await Task.sleep(nanoseconds:3_600_000_000_000)
-            }
         }
         .task(id:focusRequest) {
             guard focusRequest > 0 else { return }
@@ -1980,9 +2121,7 @@ private struct HomeView: View {
     }
     private var updateControls: some View {
         VStack(alignment:.leading,spacing:18) {
-            Text("Home Audio Player   ·   tvOS 1.5 Beta").font(.headline)
-            Toggle(tr("Søg automatisk efter opdateringer"),isOn:$autoCheck)
-                .onChange(of:autoCheck) { _,on in if on { Task { await updates.check(true) } } }
+            Text("Home Audio Player   ·   tvOS 1.5.1 Beta").font(.headline)
             HStack {
                 Button(tr("Søg efter opdateringer")) { Task { await updates.check(true) } }.disabled(updates.checking)
                 if updates.checking { ProgressView() }
@@ -1991,7 +2130,7 @@ private struct HomeView: View {
             if let r = updates.release {
                 Button { showUpdate = true } label: { Label(r.tag_name,systemImage:"qrcode") }
             }
-            Text(tr("Appen tjekker GitHub dagligt. Nye IPA-filer skal signeres og installeres via KodiTVBox.")).font(.caption).foregroundStyle(muted)
+            Text(tr("Manuel opdatering. IPA-filer installeres med Sideloadly eller KodiTVBox.")).font(.caption).foregroundStyle(muted)
         }
     }
     private var airHelp: some View {

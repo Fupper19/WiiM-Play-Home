@@ -46,7 +46,7 @@ struct UpdateCard: View {
                 Image(uiImage:qr).interpolation(.none).resizable().frame(width:340,height:340)
                     .padding(32).background(.white,in:RoundedRectangle(cornerRadius:20))
             }
-            Text(TVStrings.translate("Scan med din iPhone. Hent IPA-filen, og signér og installér den via KodiTVBox.",language))
+            Text(TVStrings.translate("Scan med din iPhone. Hent IPA-filen og installér via Sideloadly eller KodiTVBox.",language))
                 .multilineTextAlignment(.center).frame(maxWidth:1050)
             Text(release.page).font(.caption2)
             Button(TVStrings.translate("Luk",language)) { dismiss() }

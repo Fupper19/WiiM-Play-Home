@@ -55,13 +55,7 @@ jobs:
           else:
               s,n=re.subn(r'^\| \[Apple TV\].*$',f'| [Apple TV]({url}/releases/tag/tvos-1.6) | 1.6 | **[Download the unsigned tvOS IPA]({url}/releases/download/tvos-1.6/Home-Audio-Player-tvOS-1.6-unsigned.ipa)** · [Installation (DA/EN)]({url}/releases/tag/tvos-1.6) · [tvOS source code]({url}/tree/tvos-1.6/tvos) |',s,count=1,flags=re.M)
               assert n==1
-              section=f'''### Apple TV 1.6 · tvOS 17 eller nyere
-
-Testet af HDUUS på Apple TV med tvOS 18.6 via Sideloadly. Samme IPA som den testede 1.6 Beta, uden ny kompilering. [Dansk og engelsk installationsvejledning]({url}/releases/tag/tvos-1.6).
-
-Installer med Sideloadly eller KodiTVBox. **KodiTVBox koster penge.** Kontrollér tvOS-kompatibilitet og understøttelse af egne IPA-filer før køb. IPA-filen er gratis og kræver signering. Ingen automatisk appopdatering.
-
-'''
+              section=f"### Apple TV 1.6 · tvOS 17 eller nyere\n\nTestet af HDUUS på Apple TV med tvOS 18.6 via Sideloadly. Samme IPA som den testede 1.6 Beta, uden ny kompilering. [Dansk og engelsk installationsvejledning]({url}/releases/tag/tvos-1.6).\n\nInstaller med Sideloadly eller KodiTVBox. **KodiTVBox koster penge.** Kontrollér tvOS-kompatibilitet og understøttelse af egne IPA-filer før køb. IPA-filen er gratis og kræver signering. Ingen automatisk appopdatering.\n\n"
               s,n=re.subn(r'^### Apple TV[^\n]*\n.*?(?=^### Google TV)',lambda m:section,s,count=1,flags=re.M|re.S)
               assert n==1
               s,n=re.subn(r'^\| Apple TV 1\.5 Beta \(IPA\) \|.*$',f'| Apple TV 1.6 (IPA) | [![Apple TV IPA downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/tvos-1.6/Home-Audio-Player-tvOS-1.6-unsigned.ipa?label=tvOS%20IPA&color=2e9f80)]({url}/releases/tag/tvos-1.6) |',s,count=1,flags=re.M)

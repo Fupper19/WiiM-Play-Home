@@ -3,11 +3,11 @@ android {
  namespace 'dk.hduus.homeaudio'
  compileSdk 35
  defaultConfig {
-  applicationId 'dk.hduus.homeaudio.tv'
+  applicationId 'dk.hduus.homeaudio.tv.airtest'
   minSdk 26
   targetSdk 34
-  versionCode 13001
-  versionName '1.3.1'
+  versionCode 13002
+  versionName '1.3.2-test'
  }
  compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }
@@ -43,9 +43,11 @@ def banner = tasks.register('generateTvBanner') {
   g.setColor(java.awt.Color.WHITE)
   g.drawString("Home Audio",119,80)
   g.setColor(new java.awt.Color(85,230,198))
-  g.drawString("Player TV",119,115)
+  g.drawString("TV Test",119,115)
   g.dispose()
   javax.imageio.ImageIO.write(image,"png",output)
  }
 }
 tasks.named("preBuild").configure { dependsOn banner }
+
+dependencies { implementation 'org.jmdns:jmdns:3.5.12' }

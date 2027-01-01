@@ -140,7 +140,7 @@ JNIEXPORT jlong JNICALL METHOD(openNative)(JNIEnv *e,jobject obj,jbyteArray mac,
     pthread_mutex_init(&s->lock,NULL);
     (*e)->GetJavaVM(e,&s->vm);s->java=(*e)->NewGlobalRef(e,obj);
     jclass cl=(*e)->GetObjectClass(e,obj);s->send=(*e)->GetMethodID(e,cl,"onEvent","(I[BF)V");
-    int error=0; const char *name="Home Audio Player TV";
+    int error=0; const char *name="Home Audio TV Test";
     if(!s->send||decoder(s)<0)goto fail;
     ntp_global_init();
     s->service=dnssd_init(name,strlen(name),(char*)hw,6,0,&error);

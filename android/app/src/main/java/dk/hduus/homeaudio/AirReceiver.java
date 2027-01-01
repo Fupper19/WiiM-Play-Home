@@ -18,7 +18,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 public final class AirReceiver extends Activity {
- static final String NAME="Home Audio Player TV";
+ static final String NAME="Home Audio TV Test";
  static final int mint=0xff55e6c6;
  int lang,style;
  TextView state,title,artist,album,tip;
@@ -103,14 +103,14 @@ public final class AirReceiver extends Activity {
    System.loadLibrary("hapair");
    nsd=getSystemService(NsdManager.class);audio=getSystemService(AudioManager.class);
    WifiManager wifi=getApplicationContext().getSystemService(WifiManager.class);
-   if(wifi!=null){lock=wifi.createMulticastLock("HomeAudioTV");lock.acquire();}
+   try{if(wifi!=null){lock=wifi.createMulticastLock("HomeAudioTV");lock.acquire();}}catch(RuntimeException ignored){}
    startReceiver();
   }catch(RuntimeException|LinkageError err){error();}
  }
  void immersive(){getWindow().getDecorView().setSystemUiVisibility(5894);}
  public void onWindowFocusChanged(boolean yes){super.onWindowFocusChanged(yes);if(yes)immersive();}
  void about(){
-  new AlertDialog.Builder(this).setTitle("AirPlay · Home Audio TV 1.2")
+  new AlertDialog.Builder(this).setTitle("AirPlay · Home Audio TV 1.3.2 Test")
    .setMessage("UxPlay · FDH2 (GPL-3.0)\nFFmpeg · ALAC (LGPL-2.1+)\nOpenSSL (Apache-2.0)\nlibplist (LGPL-2.1+)\n\ngithub.com/Fupper19/WiiM-Play-Home/tree/google-tv-1.2/android/receiver")
    .setPositiveButton("OK",null).show();
  }
@@ -133,7 +133,48 @@ public final class AirReceiver extends Activity {
   new Thread(this::playAudio,"AirPlay PCM").start();
   main.post(tick);
  }
+ javax.jmdns.JmDNS dns;
+ byte[] audioTxt,airTxt;
+ int registered;
+ void closeDns(){
+  if(dns!=null)try{dns.close();}catch(Exception ignored){}finally{dns=null;}
+ }
+ java.net.InetAddress address() throws Exception {
+  android.net.ConnectivityManager cm=getSystemService(android.net.ConnectivityManager.class);
+  android.net.LinkProperties lp=cm.getLinkProperties(cm.getActiveNetwork());
+  if(lp!=null)for(android.net.LinkAddress link:lp.getLinkAddresses()){
+   java.net.InetAddress ip=link.getAddress();
+   if(ip instanceof java.net.Inet4Address&&!ip.isLoopbackAddress()&&!ip.isLinkLocalAddress())return ip;
+  }
+  throw new java.io.IOException("IPv4");
+ }
  void announce(int kind,byte[] record,int port){
+  if(closed)return;
+  if(kind==8)audioTxt=record;else airTxt=record;
+  if(audioTxt==null||airTxt==null)return;
+  main.postDelayed(()->{if(!closed&&!ready&&!started)state.setText("AirPlay · Timeout ("+registered+"/2)");},18000);
+  task.execute(()->{
+   if(closed)return;
+   try{
+    java.net.InetAddress ip=address();
+    dns=javax.jmdns.JmDNS.create(ip,"hap-"+mac);
+    javax.jmdns.ServiceInfo air=javax.jmdns.ServiceInfo.create("_airplay._tcp.local.",NAME,port,0,0,airTxt);
+    dns.registerService(air);
+    if(closed)return;
+    javax.jmdns.ServiceInfo sound=javax.jmdns.ServiceInfo.create("_raop._tcp.local.",mac+"@"+air.getName(),port,0,0,audioTxt);
+    dns.registerService(sound);
+    main.post(()->{
+     if(closed)return;
+     registered=2;ready=true;
+     if(!started){title.setText(air.getName());state.setText("Bonjour 2/2 · "+ip.getHostAddress());}
+    });
+   }catch(Exception|LinkageError failure){
+    closeDns();
+    main.post(()->{if(!closed){state.setText("Android DNS-SD…");androidAd(8,audioTxt,port);androidAd(9,airTxt,port);}});
+   }
+  });
+ }
+ void androidAd(int kind,byte[] record,int port){
   if(closed)return;
   boolean raop=kind==8;
   NsdServiceInfo info=new NsdServiceInfo();
@@ -142,13 +183,13 @@ public final class AirReceiver extends Activity {
   try{
    for(Map.Entry<String,String> e:AirData.txt(record).entrySet())info.setAttribute(e.getKey(),e.getValue());
    NsdManager.RegistrationListener listener=new NsdManager.RegistrationListener(){
-    public void onRegistrationFailed(NsdServiceInfo i,int code){if(raop)main.post(()->error());}
+    public void onRegistrationFailed(NsdServiceInfo i,int code){main.post(()->{if(!closed)state.setText((raop?"RAOP":"AirPlay")+" · DNS-SD "+code);});}
     public void onServiceRegistered(NsdServiceInfo i){
      main.post(()->{
       if(closed){unregister(this);return;}
-      if(raop){
+      if(++registered==2){
        ready=true;
-       if(!started){state.setText(tr("●  Klar til iPhone","●  Ready for iPhone","●  Bereit für iPhone"));
+       if(!started){state.setText("Android DNS-SD 2/2");
         title.setText(i.getServiceName().substring(i.getServiceName().indexOf('@')+1));}
       }
      });
@@ -158,7 +199,7 @@ public final class AirReceiver extends Activity {
    };
    nsd.registerService(info,NsdManager.PROTOCOL_DNS_SD,listener);
    registrations.add(listener);
-  }catch(RuntimeException err){if(raop)error();}
+  }catch(RuntimeException err){error();}
  }
  void unregister(NsdManager.RegistrationListener l){try{nsd.unregisterService(l);}catch(RuntimeException ignored){}}
  // Called by UxPlay. Audio callbacks never wait for the UI or the Android playback buffer.
@@ -263,7 +304,7 @@ public final class AirReceiver extends Activity {
   if(closed)return;closed=true;main.removeCallbacksAndMessages(null);queue.clear();
   for(NsdManager.RegistrationListener l:registrations)unregister(l);
   if(lock!=null&&lock.isHeld())lock.release();
-  task.execute(()->{if(handle!=0)closeNative(handle);handle=0;});
+  task.execute(()->{closeDns();if(handle!=0)closeNative(handle);handle=0;});
   task.shutdown();covers.shutdownNow();
  }
  protected void onStop(){shutdown();super.onStop();if(!isFinishing())finish();}

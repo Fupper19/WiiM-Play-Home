@@ -2,6 +2,23 @@
 import Foundation
 enum TVStrings {
     private static let table: [String:[String]] = [
+        "Forrige kanal": ["Previous station", "Vorheriger Sender"],
+        "Næste kanal": ["Next station", "Nächster Sender"],
+        "Forrige nummer": ["Previous track", "Vorheriger Titel"],
+        "Næste nummer": ["Next track", "Nächster Titel"],
+        "Bland: Til": ["Shuffle: On", "Zufall: An"],
+        "Bland: Fra": ["Shuffle: Off", "Zufall: Aus"],
+        "Gentag ét nummer": ["Repeat one", "Titel wiederholen"],
+        "Gentag alle": ["Repeat all", "Alle wiederholen"],
+        "Gentag: Fra": ["Repeat: Off", "Wiederholen: Aus"],
+        "Nyt enhedsnavn": ["New device name", "Neuer Gerätename"],
+        "Omdøb WiiM": ["Rename WiiM", "WiiM umbenennen"],
+        "Lydbalance": ["Audio balance", "Kanalbalance"],
+        "Venstre": ["Left", "Links"],
+        "Højre": ["Right", "Rechts"],
+        "Centrér": ["Center", "Mitte"],
+        "Hent lyd og enhedsindstillinger for at læse balance": ["Load sound settings to read balance", "Klangdaten laden, um Balance zu lesen"],
+        "Fjern rum": ["Remove room", "Raum entfernen"],
         "Vælg rum": ["Choose room","Raum wählen"],
         "Venter på musik": ["Waiting for music","Warte auf Musik"],
         "Visningen ændrer ikke lydudgang eller afspilning.": ["This display does not change output or playback.","Diese Ansicht ändert weder Ausgabe noch Wiedergabe."],

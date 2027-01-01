@@ -1,8 +1,15 @@
-# Home Audio Player for Apple TV · 1.5.1 Beta
+# Home Audio Player for Apple TV · 1.6 Beta
 
 Native SwiftUI tvOS app, minimum tvOS 17. Made for Siri Remote.
 Independent unofficial WiiM controller. GPL-3.0-or-later.
 Original WiiM Play: Scott Shumate (ShumaTech). Further development HDUUS with ChatGPT.
+
+## Nyt i 1.6
+- Næste/forrige radiokanal i Hjem og fuldskærm, med gennemløb af radiolisten. Ingen automatisk kanalskift ved streamstop.
+- Bland og gentag alle/ét nummer for musikkø, lokalt eller kompatible netværksafspillere. Automatisk overgang afhænger af WiiM/DLNA-status.
+- Vis kilde og lydkvalitet, når WiiM leverer oplysninger; Apple TV viser stream-bitrate hvis oplyst.
+- Omdøb den valgte WiiM og læs/juster kanalbalance med verificering; fjern enkelte medlemmer fra gruppen. Firmware afhængig.
+- Større fuldskærmscover og valgfri coverbaseret accent. Minimum tvOS 17. Ingen automatisk opdateringskontrol. Hardwaretest påkrævet.
 
 ## Nyt i 1.5.1
 - Google TV 1.3.1 inspireret albumcover: flere metadatafelter, relative lokale coverlinks, Apple-søgning og MusicBrainz/Cover Art Archive som reserve. Radiocover prioriterer sangens cover over stationslogo. Opslag sender kunstner og titel til disse tjenester og kan slås fra.

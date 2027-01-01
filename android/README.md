@@ -1,8 +1,8 @@
-# Home Audio Player for Android 1.6.5
+# Home Audio Player for Android 1.6.6
 
 [All platforms](../README.md) · [Linux Mint edition](../linux/README.md)
 
-**[Download the Android APK](https://github.com/Fupper19/WiiM-Play-Home/releases/download/android-1.6.5/Home-Audio-Player-Android-1.6.5.apk)** · [Release notes and SHA-256](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/android-1.6.5)
+**[Download the Android APK](https://github.com/Fupper19/WiiM-Play-Home/releases/download/android-1.6.6/Home-Audio-Player-Android-1.6.6.apk)** · [Release notes and SHA-256](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/android-1.6.6)
 
 Play radio, local tracks and DLNA libraries on your phone, tablet, WiiM or compatible DLNA and Google Cast receivers. Connect to the same Wi-Fi and select **Output → Find devices**. You can also enter a WiiM's local IPv4 address.
 
@@ -12,7 +12,21 @@ Play radio, local tracks and DLNA libraries on your phone, tablet, WiiM or compa
 - WiiM Mini discovery, WiiM multiroom, equalizer and sleep timer
 - Danish, English and German interfaces with light, dark and automatic themes
 
-Requires Android 8.0 or later. Install over the official 1.6.2 release to keep its data. The separate 1.6.x test builds have their own settings and widgets. If you have been testing, add the widget belonging to the official app.
+Requires Android 8.0 or later. Install over the official 1.6.5 release to keep its data. The separate 1.6.x test builds have their own settings and widgets. If you have been testing, add the widget belonging to the official app.
+
+## Android 1.6.6
+
+Vælg din Nest Hub som Cast-udgang, og start netradio. Appen sender titel, kunstner og cover ved start, når oplysningerne er tilgængelige. Ellers bruger den kanalnavnet og et eventuelt stationslogo.
+
+Aktivér **Indstillinger → Cast · Opdatér ved sangskift** for løbende opdateringer. Det kræver, at **Onlinecovers og DR-info** er slået til. Der kan komme en kort pause, når streamen genindlæses. Funktionen er derfor slået fra som standard.
+
+Installer oven i den officielle 1.6.5. Testudgaven har separate indstillinger.
+
+### English
+
+Choose a Cast receiver and start a radio station. Track, artist and artwork are sent when available. The station name and built-in logo serve as a fallback. For ongoing updates, enable **Settings → Cast · Refresh on song change** and keep **Online covers and DR info** enabled. This reloads the stream and can briefly interrupt playback. Automatic refresh is off by default.
+
+Install over the official 1.6.5 app. Test versions keep separate settings.
 
 ## Android 1.6.5
 

@@ -4,12 +4,12 @@ Choose the edition for your device.
 
 | Platform | Version | Download and documentation |
 | --- | --- | --- |
-| [Android](android/) | 1.6.5 | **[Download the Android APK](https://github.com/Fupper19/WiiM-Play-Home/releases/download/android-1.6.5/Home-Audio-Player-Android-1.6.5.apk)** · [Installation](android/README.md) |
+| [Android](android/) | 1.6.6 | **[Download the Android APK](https://github.com/Fupper19/WiiM-Play-Home/releases/download/android-1.6.6/Home-Audio-Player-Android-1.6.6.apk)** · [Installation](android/README.md) |
 | [Apple TV](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/tvos-1.5-beta) | 1.5 Beta | **[Download the unsigned tvOS IPA](https://github.com/Fupper19/WiiM-Play-Home/releases/download/tvos-1.5-beta/Home-Audio-Player-tvOS-1.5-beta-unsigned.ipa)** · [Installation via KodiTVBox](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/tvos-1.5-beta) · [tvOS source code](https://github.com/Fupper19/WiiM-Play-Home/tree/tvos-1.5-beta/tvos) |
 | [Google TV](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/google-tv-1.3.1) | 1.3.1 | **[Download the Google TV APK](https://github.com/Fupper19/WiiM-Play-Home/releases/download/google-tv-1.3.1/Home-Audio-Player-Google-TV-1.3.1.apk)** · [TV source code](https://github.com/Fupper19/WiiM-Play-Home/tree/google-tv-1.3.1/android) |
 | [Linux Mint](linux/) | 0.18.0 | **[Download the Linux DEB](https://github.com/Fupper19/WiiM-Play-Home/releases/download/v0.18.0/wiimplay-home_0.18.0-1_all.deb)** · [Dansk vejledning](linux/README-DANSK.md) · [Changes](linux/CHANGES.md) |
 
-[Nyt i Android 1.6.5](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/android-1.6.5) · [Nyt i Linux 0.18.0](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/v0.18.0) · [Nyt i Google TV 1.3.1](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/google-tv-1.3.1)
+[Nyt i Android 1.6.6](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/android-1.6.6) · [Nyt i Linux 0.18.0](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/v0.18.0) · [Nyt i Google TV 1.3.1](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/google-tv-1.3.1)
 
 ### Apple TV 1.5 Beta · tvOS 17 eller nyere
 
@@ -25,7 +25,7 @@ Appen tjekker automatisk for nye versioner. Hver ny IPA skal signeres og install
 
 **Google TV 1.2** adds AirPlay audio from iPhone with track information, cover art and analog VU meters. Open **AirPlay** on the TV and select **Home Audio Player TV** in the iPhone’s audio controls. [Setup and source credits](https://github.com/Fupper19/WiiM-Play-Home/blob/google-tv-1.2/android/receiver/README.md).
 
-**Android 1.6.5** updates the official 1.6.2 app in place. It starts device discovery after the home screen appears. Compatible WiiM players can receive the radio station, song and artwork from Android. Keep Android on the same Wi-Fi during playback or turn off **Artwork for WiiM Home** for direct streaming. The widget shows the station name alongside album art, title and artist when available. Choose **WiiM** to follow the active room or select a specific player. The app checks for stable Android updates at launch up to once a day. You confirm installation. Test editions keep separate settings and widgets. **Linux 0.18.0** upgrades the existing DEB installation. Open **Webfjernbetjening** to control music from a phone via QR code. Quit the separate QR test app first.
+**Android 1.6.6** updates the official 1.6.5 app in place. Google Cast now receives radio track details and artwork when available. Optional refresh on song changes may briefly interrupt playback. It starts device discovery after the home screen appears. Compatible WiiM players can receive the radio station, song and artwork from Android. Keep Android on the same Wi-Fi during playback or turn off **Artwork for WiiM Home** for direct streaming. The widget shows the station name alongside album art, title and artist when available. Choose **WiiM** to follow the active room or select a specific player. The app checks for stable Android updates at launch up to once a day. You confirm installation. Test editions keep separate settings and widgets. **Linux 0.18.0** upgrades the existing DEB installation. Open **Webfjernbetjening** to control music from a phone via QR code. Quit the separate QR test app first.
 
 ## Download counters / Downloadtællere
 
@@ -39,6 +39,7 @@ Appen tjekker automatisk for nye versioner. Hver ny IPA skal signeres og install
 | Linux 0.18.0 (complete ZIP) | [![Linux ZIP downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/v0.18.0/Home-Audio-Player-0.18.0-GitHub.zip?label=ZIP&color=2e9f80)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/v0.18.0) |
 | Linux Mint 0.17.1 (DEB) | [![Linux DEB downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/v0.17.1/wiimplay-home_0.17.1-1_all.deb?label=DEB&color=2e9f80)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/v0.17.1) |
 | Linux 0.17.1 (complete ZIP) | [![Linux ZIP downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/v0.17.1/Home-Audio-Player-0.17.1-GitHub.zip?label=ZIP&color=2e9f80)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/v0.17.1) |
+| Android 1.6.6 (APK) | [![Android APK downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/android-1.6.6/Home-Audio-Player-Android-1.6.6.apk?label=APK&color=2e9f80)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/android-1.6.6) |
 | Android 1.6.5 (APK) | [![Android APK downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/android-1.6.5/Home-Audio-Player-Android-1.6.5.apk?label=APK&color=2e9f80)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/android-1.6.5) |
 | Android 1.6.2 (APK) | [![Android APK downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/android-1.6.2/Home-Audio-Player-Android-1.6.2.apk?label=APK&color=2e9f80)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/android-1.6.2) |
 | Android 1.5 (APK) | [![Android APK downloads](https://img.shields.io/github/downloads/Fupper19/WiiM-Play-Home/android-1.5/Home-Audio-Player-Android-1.5.apk?label=APK&color=2e9f80)](https://github.com/Fupper19/WiiM-Play-Home/releases/tag/android-1.5) |
